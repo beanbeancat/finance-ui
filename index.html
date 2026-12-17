@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>個人理財規劃管理系統</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --text: #1e293b;
+    --muted: #64748b;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --border: #e2e8f0;
+    --success: #16a34a;
+    --danger: #dc2626;
+    --warning: #d97706;
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #334155;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; padding-bottom: 80px; }
+  button, input, select, textarea { font-family: inherit; font-size: 14px; }
+  .hidden { display: none !important; }
+
+  /* Auth Screen */
+  #authScreen { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .auth-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px; width: 100%; max-width: 420px; box-shadow: 0 10px 25px rgba(0,0,0,0.08); }
+  .auth-card h1 { font-size: 20px; margin-bottom: 6px; }
+  .auth-card p { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; }
+  .field input, .field select, .field textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 14px; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; transition: 0.15s; }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-hover); }
+  .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-success { background: var(--success); color: #fff; }
+  .btn-full { width: 100%; }
+  .btn-sm { padding: 6px 10px; font-size: 12px; }
+
+  /* Header & Nav */
+  header { background: var(--card); border-bottom: 1px solid var(--border); padding: 12px 16px; position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  header h2 { font-size: 17px; white-space: nowrap; }
+  .header-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .container { max-width: 1280px; margin: 0 auto; padding: 16px; }
+  .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 14px; -webkit-overflow-scrolling: touch; }
+  .tab-btn { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted); white-space: nowrap; cursor: pointer; font-weight: 600; }
+  .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+  /* Grid & Cards */
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+  .kpi-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .kpi-val { font-size: 20px; font-weight: 700; word-break: break-word; }
+  .pos { color: var(--success); }
+  .neg { color: var(--danger); }
+
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
+  .card-title { font-size: 15px; font-weight: 700; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .chart-wrap { position: relative; height: 260px; }
+
+  /* Filter bar & Table */
+  .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .filters input, .filters select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); width: 100%; }
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 680px; }
+  th, td { padding: 9px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; background: rgba(37,99,235,0.12); color: var(--primary); }
+  .badge-ar { background: rgba(217,119,6,0.15); color: var(--warning); }
+  .badge-tr { background: rgba(100,116,139,0.18); color: var(--muted); }
+  .pagination { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 13px; color: var(--muted); }
+
+  /* AI panel */
+  .ai-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .ai-output { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 13px; max-height: 360px; overflow-y: auto; margin-top: 10px; }
+
+  /* Modal */
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 100; }
+  .modal { background: var(--card); border-radius: var(--radius); padding: 20px; width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; }
+  .modal h3 { margin-bottom: 14px; }
+  .modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+  /* Mobile bottom nav */
+  @media (max-width: 640px) {
+    header h2 { font-size: 15px; }
+    .kpi-val { font-size: 17px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Auth Screen -->
+<div id="authScreen">
+  <div class="auth-card">
+    <h1>🔐 個人理財規劃管理系統</h1>
+    <p id="authSubtitle">首次使用請設定帳號與密碼，所有資料將以 AES-GCM-256 加密儲存於本機。</p>
+    <div class="field">
+      <label>帳號</label>
+      <input type="text" id="authUser" placeholder="例如：myfinance" autocomplete="username">
+    </div>
+    <div class="field">
+      <label>密碼（遺失將無法解密舊資料）</label>
+      <input type="password" id="authPass" placeholder="至少 6 碼" autocomplete="current-password">
+    </div>
+    <div class="field hidden" id="authPassConfirmWrap">
+      <label>確認密碼</label>
+      <input type="password" id="authPassConfirm" placeholder="再次輸入密碼">
+    </div>
+    <button class="btn btn-primary btn-full" id="authSubmitBtn">初始化並登入</button>
+    <p id="authMsg" style="color:var(--danger);margin-top:10px;margin-bottom:0;"></p>
+    <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);">
+      已有加密備份檔（<code>.enc</code>）？
+      <input type="file" id="importEncLogin" accept=".enc,.json" style="margin-top:6px;width:100%;">
+    </div>
+  </div>
+</div>
+
+<!-- Main App -->
+<div id="app" class="hidden">
+  <header>
+    <h2>💰 理財管理</h2>
+    <div class="header-actions">
+      <button class="btn btn-outline btn-sm" id="btnQuickSave">💾 匯出加密備份</button>
+      <button class="btn btn-outline btn-sm" id="btnLock">🔒 鎖定</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="dashboard">📊 統計總覽</button>
+      <button class="tab-btn" data-tab="records">📋 收支明細</button>
+      <button class="tab-btn" data-tab="ai">🤖 AI 智慧搜尋</button>
+      <button class="tab-btn" data-tab="sync">☁️ 匯入/匯出/同步</button>
+    </div>
+
+    <!-- Tab: Dashboard -->
+    <section id="tab-dashboard">
+      <div class="card" style="padding:10px 14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <span style="font-size:13px;font-weight:600;">統計範圍：</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <select id="dashRange" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+            <option value="active">預設（2023 年後，隱藏歸檔）</option>
+            <option value="all">全部年份（含 2002–2022 歸檔）</option>
+          </select>
+          <select id="dashCat" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+            <option value="">全部分類</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">總筆數</div><div class="kpi-val" id="kpiCount">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">總收入（TWD，不含內轉）</div><div class="kpi-val pos" id="kpiIncome">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">總支出（TWD，不含內轉）</div><div class="kpi-val neg" id="kpiExpense">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">淨現金流（TWD）</div><div class="kpi-val" id="kpiNet">0</div></div>
+      </div>
+
+      <div class="charts-grid">
+        <div class="card">
+          <div class="card-title">年度收支趨勢（TWD）</div>
+          <div class="chart-wrap"><canvas id="chartYear"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-title">標籤支出占比（TWD）</div>
+          <div class="chart-wrap"><canvas id="chartTag"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab: Records -->
+    <section id="tab-records" class="hidden">
+      <div class="card">
+        <div class="card-title">
+          <span>明細管理（搜尋預設涵蓋全部年份與歸檔）</span>
+          <button class="btn btn-primary btn-sm" id="btnAddRecord">＋ 新增紀錄</button>
+        </div>
+        <div class="filters">
+          <input type="text" id="fSearch" placeholder="搜尋摘要 / 標籤 / 工作表...">
+          <select id="fCat"><option value="">全部分類</option></select>
+          <select id="fYear"><option value="">全部年份</option></select>
+          <select id="fTag"><option value="">全部標籤</option></select>
+          <select id="fArchive">
+            <option value="all">含歸檔舊資料</option>
+            <option value="active">僅 2023+ 新資料</option>
+            <option value="archived">僅歸檔舊資料</option>
+          </select>
+          <select id="fSort">
+            <option value="date_desc">排序：日期新 → 舊</option>
+            <option value="date_asc">排序：日期舊 → 新</option>
+            <option value="amt_desc">排序：金額大 → 小</option>
+            <option value="amt_asc">排序：金額小 → 大</option>
+          </select>
+        </div>
+        <div id="filterSummary" style="font-size:12px;color:var(--muted);margin-bottom:8px;"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>日期</th><th>分類 / 來源</th><th>摘要明細</th><th>金額</th><th>標籤</th><th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="recordsBody"></tbody>
+          </table>
+        </div>
+        <div class="pagination">
+          <span id="pageInfo"></span>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-outline btn-sm" id="btnPrev">上一頁</button>
+            <button class="btn btn-outline btn-sm" id="btnNext">下一頁</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab: AI Search -->
+    <section id="tab-ai" class="hidden">
+      <div class="card">
+        <div class="card-title">🤖 AI 智慧搜尋與排查（預設跨全部年份，含 2002–2022 歸檔）</div>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:10px;">
+          輸入自然語言或關鍵字（例如：「汽車保養」、「輪胎」、「驗車」、「房屋裝潢」、「醫療」），系統會立即在本機全庫（含歸檔舊資料）篩選並計算總額。
+        </p>
+        <div class="ai-presets">
+          <button class="btn btn-outline btn-sm" onclick="quickAI('汽車保養 機油 輪胎 驗車')">🚗 汽車保養花費</button>
+          <button class="btn btn-outline btn-sm" onclick="quickAI('醫院 診所 醫療 藥 牙科 開刀')">🏥 醫療總支出</button>
+          <button class="btn btn-outline btn-sm" onclick="quickAI('學費 補習 家教 英語')">📚 教育費統計</button>
+          <button class="btn btn-outline btn-sm" onclick="quickAI('房貸 管理費 裝潢 水電')">🏠 房屋與水電</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input type="text" id="aiQuery" placeholder="輸入想搜尋的問題或關鍵字（空白分隔代表 OR）" style="flex:1;min-width:220px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+          <button class="btn btn-primary" id="btnLocalAISearch">🔍 立即搜尋統計</button>
+          <button class="btn btn-outline" id="btnCopyPrompt">📋 複製脫敏 Gemini Prompt</button>
+        </div>
+        <div id="aiResult" class="ai-output hidden"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">進階：直連 Gemini API（選填，金鑰將加密保存於本機）</div>
+        <div class="field">
+          <label>Gemini API Key</label>
+          <input type="password" id="geminiKey" placeholder="AIza...">
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" id="btnSaveApiKey">儲存 API Key</button>
+          <button class="btn btn-success btn-sm" id="btnCallGemini">✨ 呼叫 Gemini 深度分析目前篩選結果</button>
+        </div>
+        <div id="geminiResp" class="ai-output hidden"></div>
+      </div>
+    </section>
+
+    <!-- Tab: Sync & Export -->
+    <section id="tab-sync" class="hidden">
+      <div class="card">
+        <div class="card-title">1. 匯入資料（清洗後 JSON / 原 Excel / 加密備份）</div>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:10px;">
+          可選擇匯入預先整理好的 <code>expense_data_clean.json</code>、信用卡帳單轉出的 <code>.json</code>、其他 <code>.xlsx</code> 檔案，或先前匯出的加密備份 <code>.enc</code>。
+        </p>
+        <div class="field" style="margin-bottom:10px;">
+          <label for="jsonImportMode">JSON 匯入模式（僅適用於 <code>.json</code> 檔）：</label>
+          <select id="jsonImportMode" style="max-width:420px;">
+            <option value="merge">合併新增（自動依「日期 + 金額 + 摘要」過濾重複，保留既有資料）</option>
+            <option value="overwrite">整包覆蓋（清空並以新 JSON 完整取代目前資料）</option>
+          </select>
+        </div>
+        <input type="file" id="importFile" accept=".json,.enc,.xlsx,.xls">
+        <div id="importStatus" style="margin-top:8px;font-size:13px;color:var(--success);"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">1-B. 直接貼入 JSON 資料（免存檔，適合 Gemini 轉出後直接貼上）</div>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:10px;">
+          可貼上完整物件 <code>{"records":[...]}</code>，或直接貼上單純的紀錄陣列 <code>[{"d":"2026-12-17","t":"午餐","a":-150,"tag":"餐飲/食品"}]</code>。
+        </p>
+        <div class="field" style="margin-bottom:8px;">
+          <label for="pasteImportMode">貼上匯入模式：</label>
+          <select id="pasteImportMode" style="max-width:420px;">
+            <option value="merge">合併新增（自動依「日期 + 金額 + 摘要」過濾重複，保留既有資料）</option>
+            <option value="overwrite">整包覆蓋（清空並以貼入的 JSON 完整取代目前資料）</option>
+          </select>
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <textarea id="jsonPasteInput" rows="6" placeholder='請貼上 JSON 文字，例如：[{"d":"2026-12-17","c":"日常消費","s":"信用卡及現金消費","t":"拿鐵","a":-110,"tag":"餐飲/食品"}]'></textarea>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" id="btnImportPastedJson">⚡ 立即匯入貼上的 JSON</button>
+          <button type="button" class="btn btn-outline" id="btnClearPastedJson">清空文字框</button>
+        </div>
+        <div id="pasteImportStatus" style="margin-top:8px;font-size:13px;color:var(--success);"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">2. 匯出 Excel（.xlsx）報表</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-primary" id="btnExportAllXlsx">📥 匯出全部明細（含分類分頁）</button>
+          <button class="btn btn-outline" id="btnExportFilteredXlsx">📥 僅匯出目前篩選結果</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">3. Windows / Google Drive / iPhone 跨裝置同步說明</div>
+        <ul style="font-size:13px;color:var(--muted);padding-left:18px;line-height:1.8;">
+          <li><strong>最穩方案（推薦）</strong>：把本 HTML 放到 Windows 的 Google Drive 同步資料夾中；每次更新完按上方「💾 匯出加密備份」覆蓋同目錄的 <code>finance_backup.enc</code>。</li>
+          <li><strong>iPhone 瀏覽</strong>：開啟 Google Drive App 找到本 HTML 與最新的 <code>finance_backup.enc</code>，建議將 <code>FinanceManager.html</code> 免費託管在私有 GitHub Pages 或 Cloudflare Pages，再用 iPhone Safari 開啟並匯入 Google Drive 的 <code>finance_backup.enc</code>，即可擁有完整的加密、圖表與 AI 搜尋體驗。</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+  <button type="button" class="btn btn-primary" id="btnFabAdd" title="快速新增紀錄" style="position:fixed;right:18px;bottom:18px;z-index:30;width:54px;height:54px;border-radius:999px;font-size:24px;padding:0;box-shadow:0 8px 20px rgba(37,99,235,0.35);">＋</button>
+</div>
+
+<!-- Add/Edit Modal -->
+<div id="recordModal" class="modal-bg hidden">
+  <div class="modal">
+    <h3 id="modalTitle">新增紀錄</h3>
+    <input type="hidden" id="editId">
+    <div class="field"><label>日期</label><input type="date" id="mDate"></div>
+    <div class="field">
+      <label>分類</label>
+      <select id="mCat">
+        <option>日常消費</option><option>房屋費用</option><option>薪資收入</option>
+        <option>銀行台幣</option><option>銀行外幣</option><option>投資理財</option><option>保險與教育</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>來源帳戶/工作表</label>
+      <input type="text" id="mSheet" placeholder="例如：信用卡及現金消費、玉山銀行">
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
+        <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;border-radius:999px;" onclick="selectPresetSheet('信用卡及現金消費')">信用卡及現金消費</button>
+        <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;border-radius:999px;" onclick="selectPresetSheet('玉山銀行')">玉山銀行</button>
+        <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;border-radius:999px;" onclick="selectPresetSheet('富邦銀')">富邦銀</button>
+        <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;border-radius:999px;" onclick="selectPresetSheet('中信銀')">中信銀</button>
+      </div>
+    </div>
+    <div class="field"><label>摘要明細</label><input type="text" id="mDesc" placeholder="例如：拿鐵、汽車保養"></div>
+    <div class="field">
+      <label>金額（支出請填負數，可點下方切換正負）</label>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <input type="number" step="0.01" inputmode="decimal" id="mAmount" placeholder="例如 -150 或 150" style="flex:1;">
+        <button type="button" class="btn btn-outline btn-sm" id="btnToggleSign">＋/－ 切換</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>標籤（可點選建議項目，或自行輸入新標籤）</label>
+      <input type="text" id="mTag" list="tagSuggestions" placeholder="例如：交通/汽機車">
+      <datalist id="tagSuggestions"></datalist>
+      <div id="tagChips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;"></div>
+    </div>
+    <div class="field" style="display:flex;align-items:center;gap:8px;">
+      <input type="checkbox" id="mTransfer" style="width:auto;">
+      <label style="margin:0;">標記為內部轉帳（不列入收支統計）</label>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" id="btnCancelModal">取消</button>
+      <button class="btn btn-primary" id="btnSaveModal">儲存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// === State & Crypto Helpers ===
+const DB_NAME = 'PersonalFinanceDB_v1';
+const STORE_NAME = 'vault';
+let state = { records: [], meta: {}, geminiKey: '' };
+let cryptoKey = null;
+let authSalt = null;
+let currentPage = 1;
+const PAGE_SIZE = 30;
+let chartYearObj = null, chartTagObj = null;
+let lastAISubset = [];
+
+function idbOpen() {
+  return new Promise((res, rej) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = e => e.target.result.createObjectStore(STORE_NAME);
+    req.onsuccess = e => res(e.target.result);
+    req.onerror = e => rej(e.target.error);
+  });
+}
+async function idbGet(key) {
+  const db = await idbOpen();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const r = tx.objectStore(STORE_NAME).get(key);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function idbSet(key, val) {
+  const db = await idbOpen();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).put(val, key);
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+  });
+}
+
+async function deriveKey(password, saltBytes) {
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: saltBytes, iterations: 120000, hash: 'SHA-256' },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+async function encryptPayload(obj, key, saltBytes) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new TextEncoder().encode(JSON.stringify(obj));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data);
+  return {
+    v: 1,
+    salt: bytesToBase64(saltBytes),
+    iv: bytesToBase64(iv),
+    ct: bytesToBase64(new Uint8Array(ct))
+  };
+}
+async function decryptPayload(pkg, password) {
+  const saltBytes = Uint8Array.from(atob(pkg.salt), c => c.charCodeAt(0));
+  const iv = Uint8Array.from(atob(pkg.iv), c => c.charCodeAt(0));
+  const ct = Uint8Array.from(atob(pkg.ct), c => c.charCodeAt(0));
+  const key = await deriveKey(password, saltBytes);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+  return { data: JSON.parse(new TextDecoder().decode(plain)), key, saltBytes };
+}
+
+async function persistVault() {
+  if (!cryptoKey || !authSalt) return;
+  const pkg = await encryptPayload(state, cryptoKey, authSalt);
+  await idbSet('vaultPkg', pkg);
+}
+
+// === Auth Flow ===
+async function initAuthUI() {
+  const existing = await idbGet('vaultPkg');
+  if (!existing) {
+    document.getElementById('authPassConfirmWrap').classList.remove('hidden');
+    document.getElementById('authSubmitBtn').textContent = '建立加密帳號並進入';
+  } else {
+    document.getElementById('authSubtitle').textContent = '請輸入帳號與密碼以解密本機理財資料。';
+    document.getElementById('authSubmitBtn').textContent = '解密並登入';
+  }
+}
+
+document.getElementById('authSubmitBtn').onclick = async () => {
+  const u = document.getElementById('authUser').value.trim();
+  const p = document.getElementById('authPass').value;
+  const msg = document.getElementById('authMsg');
+  msg.textContent = '';
+  if (!u || p.length < 6) { msg.textContent = '帳號必填，密碼至少 6 碼。'; return; }
+
+  const existing = await idbGet('vaultPkg');
+  if (!existing) {
+    const p2 = document.getElementById('authPassConfirm').value;
+    if (p !== p2) { msg.textContent = '兩次密碼不一致。'; return; }
+    authSalt = crypto.getRandomValues(new Uint8Array(16));
+    cryptoKey = await deriveKey(u + '::' + p, authSalt);
+    state = { records: [], meta: { user: u }, geminiKey: '' };
+    await persistVault();
+    enterApp();
+  } else {
+    try {
+      const res = await decryptPayload(existing, u + '::' + p);
+      state = res.data;
+      cryptoKey = res.key;
+      authSalt = res.saltBytes;
+      enterApp();
+    } catch {
+      msg.textContent = '帳號或密碼錯誤，無法解密。';
+    }
+  }
+};
+
+document.getElementById('importEncLogin').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const txt = await file.text();
+  try {
+    const pkg = JSON.parse(txt);
+    if (pkg.ct && pkg.salt && pkg.iv) {
+      await idbSet('vaultPkg', pkg);
+      alert('已載入加密備份檔！請輸入原本的帳號密碼登入。');
+      location.reload();
+    } else {
+      alert('這不是加密備份檔，請先登入後再從「匯入/匯出」載入一般 JSON。');
+    }
+  } catch { alert('檔案格式錯誤。'); }
+};
+
+document.getElementById('btnLock').onclick = () => { location.reload(); };
+
+function enterApp() {
+  document.getElementById('authScreen').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+  if (state.geminiKey) document.getElementById('geminiKey').value = state.geminiKey;
+  populateFilters();
+  renderDashboard();
+  renderRecords();
+}
+
+// === Tabs ===
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    ['dashboard', 'records', 'ai', 'sync'].forEach(t => {
+      document.getElementById('tab-' + t).classList.toggle('hidden', btn.dataset.tab !== t);
+    });
+    if (btn.dataset.tab === 'dashboard') renderDashboard();
+  };
+});
+
+// === Filters & Helpers ===
+function fmtNum(n) { return Math.round(n).toLocaleString('zh-TW'); }
+function populateFilters() {
+  const cats = [...new Set(state.records.map(r => r.c).filter(Boolean))].sort();
+  const years = [...new Set(state.records.map(r => r.y).filter(Boolean))].sort((a,b) => b - a);
+  const tags = [...new Set(state.records.map(r => r.tag).filter(Boolean))].sort();
+
+  const fill = (id, arr, label) => {
+    const el = document.getElementById(id);
+    const cur = el.value;
+    el.innerHTML = `<option value="">${label}</option>` + arr.map(x => `<option value="${x}">${x}</option>`).join('');
+    el.value = cur;
+  };
+  fill('dashCat', cats, '全部分類');
+  fill('fCat', cats, '全部分類');
+  fill('fYear', years, '全部年份');
+  fill('fTag', tags, '全部標籤');
+  renderTagSuggestions(tags);
+}
+
+const DEFAULT_TAG_SUGGESTIONS = [
+  '交通/汽機車', '餐飲/食品', '醫療/保健', '教育/學習', '保險',
+  '薪資/利息', '房屋/水電', '投資/換匯', '信用卡/儲值', '內部轉帳',
+  '稅務/規費', '旅遊/休閒', '購物/日用品', '通訊/網路', '孝親/家庭', '其他/未分類'
+];
+
+function renderTagSuggestions(existingTags) {
+  const merged = [...new Set([...DEFAULT_TAG_SUGGESTIONS, ...(existingTags || [])])];
+  const dl = document.getElementById('tagSuggestions');
+  if (dl) dl.innerHTML = merged.map(t => `<option value="${escapeHtml(t)}">`).join('');
+  const chips = document.getElementById('tagChips');
+  if (chips) {
+    chips.innerHTML = merged.map(t =>
+      `<button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;border-radius:999px;" onclick="selectSuggestedTag('${escapeHtml(t).replace(/'/g, "\'")}')">${escapeHtml(t)}</button>`
+    ).join('');
+  }
+}
+
+window.selectSuggestedTag = (t) => {
+  const el = document.getElementById('mTag');
+  if (el) el.value = t;
+};
+
+function compareDateDesc(a, b) {
+  const da = (a.d || '').trim();
+  const db = (b.d || '').trim();
+  const va = /^\d{4}-\d{2}-\d{2}/.test(da) ? da : '';
+  const vb = /^\d{4}-\d{2}-\d{2}/.test(db) ? db : '';
+  if (va && vb && va !== vb) return vb.localeCompare(va);
+  if (va && !vb) return -1;
+  if (!va && vb) return 1;
+  return (b.id || 0) - (a.id || 0);
+}
+
+function getFilteredRecords() {
+  const q = document.getElementById('fSearch').value.trim().toLowerCase();
+  const cat = document.getElementById('fCat').value;
+  const yr = document.getElementById('fYear').value;
+  const tag = document.getElementById('fTag').value;
+  const ar = document.getElementById('fArchive').value;
+  const sortMode = document.getElementById('fSort') ? document.getElementById('fSort').value : 'date_desc';
+
+  const filtered = state.records.filter(r => {
+    if (cat && r.c !== cat) return false;
+    if (yr && String(r.y) !== yr) return false;
+    if (tag && r.tag !== tag) return false;
+    if (ar === 'active' && r.ar === 1) return false;
+    if (ar === 'archived' && r.ar !== 1) return false;
+    if (q) {
+      const hay = `${r.d} ${r.c} ${r.s} ${r.t} ${r.tag}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    if (sortMode === 'date_asc') return -compareDateDesc(a, b);
+    if (sortMode === 'amt_desc') return (b.a ?? -Infinity) - (a.a ?? -Infinity);
+    if (sortMode === 'amt_asc') return (a.a ?? Infinity) - (b.a ?? Infinity);
+    return compareDateDesc(a, b);
+  });
+  return filtered;
+}
+
+// === Dashboard ===
+['dashRange', 'dashCat'].forEach(id => document.getElementById(id).onchange = renderDashboard);
+function renderDashboard() {
+  const range = document.getElementById('dashRange').value;
+  const cat = document.getElementById('dashCat').value;
+  const rows = state.records.filter(r => {
+    if (range === 'active' && r.ar === 1) return false;
+    if (cat && r.c !== cat) return false;
+    return true;
+  });
+
+  let inc = 0, exp = 0;
+  const byYear = {};
+  const byTag = {};
+
+  rows.forEach(r => {
+    if (r.cur !== 'TWD' || r.tr === 1 || typeof r.a !== 'number') return;
+    if (r.a >= 0) inc += r.a; else exp += Math.abs(r.a);
+    if (r.y) {
+      byYear[r.y] = byYear[r.y] || { i: 0, e: 0 };
+      if (r.a >= 0) byYear[r.y].i += r.a; else byYear[r.y].e += Math.abs(r.a);
+    }
+    if (r.a < 0) {
+      const tg = r.tag || '其他/未分類';
+      byTag[tg] = (byTag[tg] || 0) + Math.abs(r.a);
+    }
+  });
+
+  document.getElementById('kpiCount').textContent = fmtNum(rows.length);
+  document.getElementById('kpiIncome').textContent = fmtNum(inc);
+  document.getElementById('kpiExpense').textContent = fmtNum(exp);
+  const net = inc - exp;
+  const netEl = document.getElementById('kpiNet');
+  netEl.textContent = fmtNum(net);
+  netEl.className = 'kpi-val ' + (net >= 0 ? 'pos' : 'neg');
+
+  const ys = Object.keys(byYear).sort();
+  if (chartYearObj) chartYearObj.destroy();
+  chartYearObj = new Chart(document.getElementById('chartYear'), {
+    type: 'bar',
+    data: {
+      labels: ys,
+      datasets: [
+        { label: '收入', data: ys.map(y => Math.round(byYear[y].i)), backgroundColor: '#16a34a' },
+        { label: '支出', data: ys.map(y => Math.round(byYear[y].e)), backgroundColor: '#dc2626' }
+      ]
+    },
+    options: { responsive: true, maintainAspectRatio: false }
+  });
+
+  const tagEntries = Object.entries(byTag).sort((a,b) => b[1] - a[1]).slice(0, 8);
+  if (chartTagObj) chartTagObj.destroy();
+  chartTagObj = new Chart(document.getElementById('chartTag'), {
+    type: 'doughnut',
+    data: {
+      labels: tagEntries.map(x => x[0]),
+      datasets: [{ data: tagEntries.map(x => Math.round(x[1])), backgroundColor: ['#2563eb','#16a34a','#d97706','#dc2626','#7c3aed','#0891b2','#be185d','#64748b'] }]
+    },
+    options: { responsive: true, maintainAspectRatio: false }
+  });
+}
+
+// === Records Table & CRUD ===
+['fSearch', 'fCat', 'fYear', 'fTag', 'fArchive', 'fSort'].forEach(id => {
+  document.getElementById(id).oninput = () => { currentPage = 1; renderRecords(); };
+});
+document.getElementById('btnPrev').onclick = () => { if (currentPage > 1) { currentPage--; renderRecords(); } };
+document.getElementById('btnNext').onclick = () => { currentPage++; renderRecords(); };
+
+function renderRecords() {
+  const list = getFilteredRecords();
+  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  if (currentPage > totalPages) currentPage = totalPages;
+  const start = (currentPage - 1) * PAGE_SIZE;
+  const slice = list.slice(start, start + PAGE_SIZE);
+
+  let sumTwd = 0;
+  list.forEach(r => { if (r.cur === 'TWD' && typeof r.a === 'number') sumTwd += r.a; });
+  document.getElementById('filterSummary').textContent = `符合條件：${fmtNum(list.length)} 筆｜金額淨合計（TWD）：${fmtNum(sumTwd)}`;
+  document.getElementById('pageInfo').textContent = `第 ${currentPage} / ${totalPages} 頁`;
+
+  const body = document.getElementById('recordsBody');
+  body.innerHTML = slice.map(r => `
+    <tr>
+      <td style="white-space:nowrap;">${r.d || '-'}</td>
+      <td><strong>${r.c}</strong><br><span style="color:var(--muted);font-size:11px;">${r.s}</span></td>
+      <td>${escapeHtml(r.t)}</td>
+      <td class="${(r.a||0) < 0 ? 'neg' : 'pos'}" style="white-space:nowrap;font-weight:600;">${r.a != null ? fmtNum(r.a) : '-'} <small>${r.cur}</small></td>
+      <td><span class="badge">${r.tag || '其他'}</span>${r.ar ? ' <span class="badge badge-ar">歸檔</span>' : ''}${r.tr ? ' <span class="badge badge-tr">內轉</span>' : ''}</td>
+      <td style="white-space:nowrap;">
+        <button class="btn btn-outline btn-sm" onclick="openEdit(${r.id})">改</button>
+        <button class="btn btn-danger btn-sm" onclick="delRecord(${r.id})">刪</button>
+      </td>
+    </tr>
+  `).join('');
+}
+function escapeHtml(s) { return String(s||'').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+window.selectPresetSheet = (s) => {
+  const el = document.getElementById('mSheet');
+  if (el) el.value = s;
+};
+document.getElementById('btnToggleSign').onclick = () => {
+  const el = document.getElementById('mAmount');
+  if (!el || el.value === '') return;
+  const n = parseFloat(el.value);
+  if (!Number.isNaN(n)) el.value = String(-n);
+};
+function triggerAddModal() {
+  document.getElementById('modalTitle').textContent = '新增紀錄';
+  document.getElementById('editId').value = '';
+  document.getElementById('mDate').value = new Date().toISOString().slice(0,10);
+  document.getElementById('mSheet').value = '信用卡及現金消費';
+  document.getElementById('mDesc').value = '';
+  document.getElementById('mAmount').value = '';
+  document.getElementById('mTag').value = '其他/未分類';
+  document.getElementById('mTransfer').checked = false;
+  renderTagSuggestions([...new Set(state.records.map(r => r.tag).filter(Boolean))].sort());
+  document.getElementById('recordModal').classList.remove('hidden');
+}
+document.getElementById('btnAddRecord').onclick = triggerAddModal;
+document.getElementById('btnFabAdd').onclick = triggerAddModal;
+window.openEdit = (id) => {
+  const r = state.records.find(x => x.id === id);
+  if (!r) return;
+  document.getElementById('modalTitle').textContent = '修改紀錄';
+  document.getElementById('editId').value = id;
+  document.getElementById('mDate').value = r.d || '';
+  document.getElementById('mCat').value = r.c || '日常消費';
+  document.getElementById('mSheet').value = r.s || '';
+  document.getElementById('mDesc').value = r.t || '';
+  document.getElementById('mAmount').value = r.a != null ? r.a : '';
+  document.getElementById('mTag').value = r.tag || '';
+  document.getElementById('mTransfer').checked = r.tr === 1;
+  renderTagSuggestions([...new Set(state.records.map(x => x.tag).filter(Boolean))].sort());
+  document.getElementById('recordModal').classList.remove('hidden');
+};
+window.delRecord = async (id) => {
+  if (!confirm('確定刪除此筆紀錄？')) return;
+  state.records = state.records.filter(x => x.id !== id);
+  await persistVault();
+  renderRecords(); renderDashboard();
+};
+document.getElementById('btnCancelModal').onclick = () => document.getElementById('recordModal').classList.add('hidden');
+document.getElementById('btnSaveModal').onclick = async () => {
+  const idVal = document.getElementById('editId').value;
+  const d = document.getElementById('mDate').value;
+  const y = d ? parseInt(d.slice(0,4)) : null;
+  const rec = {
+    id: idVal ? parseInt(idVal) : (Math.max(0, ...state.records.map(x => x.id)) + 1),
+    d, y,
+    c: document.getElementById('mCat').value,
+    s: document.getElementById('mSheet').value.trim() || '手動新增',
+    t: document.getElementById('mDesc').value.trim(),
+    a: document.getElementById('mAmount').value === '' ? null : parseFloat(document.getElementById('mAmount').value),
+    cur: 'TWD',
+    tag: document.getElementById('mTag').value.trim() || '其他/未分類',
+    tr: document.getElementById('mTransfer').checked ? 1 : 0,
+    ar: (y && y < 2023) ? 1 : 0
+  };
+  if (idVal) {
+    const idx = state.records.findIndex(x => x.id === rec.id);
+    if (idx >= 0) state.records[idx] = { ...state.records[idx], ...rec };
+  } else {
+    state.records.unshift(rec);
+  }
+  await persistVault();
+  document.getElementById('recordModal').classList.add('hidden');
+  populateFilters(); renderRecords(); renderDashboard();
+};
+
+// === AI Search & Gemini Integration ===
+window.quickAI = (q) => {
+  document.getElementById('aiQuery').value = q;
+  runLocalAISearch();
+};
+document.getElementById('btnLocalAISearch').onclick = runLocalAISearch;
+
+function runLocalAISearch() {
+  const raw = document.getElementById('aiQuery').value.trim();
+  const out = document.getElementById('aiResult');
+  if (!raw) return;
+  const kws = raw.toLowerCase().split(/\s+/).filter(Boolean);
+  lastAISubset = state.records.filter(r => {
+    const text = `${r.d} ${r.c} ${r.s} ${r.t} ${r.tag}`.toLowerCase();
+    return kws.some(k => text.includes(k));
+  }).sort(compareDateDesc);
+  let totalNeg = 0, totalPos = 0;
+  const byYr = {};
+  lastAISubset.forEach(r => {
+    if (typeof r.a !== 'number' || r.cur !== 'TWD') return;
+    if (r.a < 0) totalNeg += Math.abs(r.a); else totalPos += r.a;
+    const y = r.y || '未知年份';
+    byYr[y] = (byYr[y] || 0) + r.a;
+  });
+  const lines = [
+    `🔍 搜尋關鍵字：${raw}（涵蓋全部年份與歸檔舊資料）`,
+    `📊 找到筆數：${lastAISubset.length} 筆`,
+    `💸 支出合計（TWD）：${fmtNum(totalNeg)} 元`,
+    `💰 收入/退費合計（TWD）：${fmtNum(totalPos)} 元`,
+    `\n📅 各年份小計（TWD）：`,
+    ...Object.keys(byYr).sort((a, b) => b.localeCompare(a)).map(y => `  - ${y} 年：${fmtNum(byYr[y])} 元`),
+    `\n📋 前 30 筆明細預覽：`,
+    ...lastAISubset.slice(0, 30).map(r => `  ${r.d || '-'} | ${r.s} | ${r.t} | ${r.a != null ? fmtNum(r.a) : '-'} ${r.cur}`)
+  ];
+  out.textContent = lines.join('\n');
+  out.classList.remove('hidden');
+}
+
+document.getElementById('btnCopyPrompt').onclick = async () => {
+  if (lastAISubset.length === 0) runLocalAISearch();
+  const sample = lastAISubset.slice(0, 120).map(r => `${r.d}|${r.c}|${r.t}|${r.a}`).join('\n');
+  const prompt = `你是一位專業個人財務分析師。請幫我排查與整理以下交易紀錄，回答：「${document.getElementById('aiQuery').value || '請整理分類與異常支出'}」。\n請剔除明顯不相關的項目（例如玩具、刮鬍刀等），列出真正相關的明細、各年度小計與總額。\n\n資料格式：日期|分類|摘要|金額\n${sample}`;
+  await navigator.clipboard.writeText(prompt);
+  alert('已複製脫敏 Prompt！直接貼到 Gemini 即可分析。');
+};
+
+document.getElementById('btnSaveApiKey').onclick = async () => {
+  state.geminiKey = document.getElementById('geminiKey').value.trim();
+  await persistVault();
+  alert('已加密儲存 Gemini API Key 於本機。');
+};
+document.getElementById('btnCallGemini').onclick = async () => {
+  const key = state.geminiKey || document.getElementById('geminiKey').value.trim();
+  if (!key) { alert('請先填入 Gemini API Key。'); return; }
+  if (lastAISubset.length === 0) runLocalAISearch();
+  const respBox = document.getElementById('geminiResp');
+  respBox.textContent = 'AI 分析中...';
+  respBox.classList.remove('hidden');
+  const sample = lastAISubset.slice(0, 120).map(r => `${r.d}|${r.c}|${r.t}|${r.a}`).join('\n');
+  const prompt = `你是個人財務助理。請針對用戶問題「${document.getElementById('aiQuery').value}」，剔除無關項目（如名稱偶然撞字的玩具或日用品），統計實際總額與年度趨勢：\n\n日期|分類|摘要|金額\n${sample}`;
+  try {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+    });
+    const j = await r.json();
+    respBox.textContent = j.candidates?.[0]?.content?.parts?.[0]?.text || JSON.stringify(j);
+  } catch (err) {
+    respBox.textContent = '呼叫失敗：' + err.message;
+  }
+};
+
+// === Import & Export ===
+function makeDedupKey(r) {
+  const d = String(r.d || '').trim();
+  const a = (typeof r.a === 'number' && !Number.isNaN(r.a)) ? String(r.a) : '';
+  const t = String(r.t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return `${d}||${a}||${t}`;
+}
+
+function normalizeImportedRecord(raw, nextId) {
+  const d = raw.d ? String(raw.d).trim().slice(0, 10) : '';
+  const parsedY = typeof raw.y === 'number' ? raw.y : (/^20\d{2}/.test(d) ? parseInt(d.slice(0, 4), 10) : null);
+  const y = (parsedY && parsedY >= 2000 && parsedY <= 2030) ? parsedY : null;
+  const amt = (typeof raw.a === 'number' && !Number.isNaN(raw.a))
+    ? raw.a
+    : (raw.a !== undefined && raw.a !== null && String(raw.a).trim() !== '' && !Number.isNaN(Number(String(raw.a).replace(/,/g, '')))
+      ? Number(String(raw.a).replace(/,/g, ''))
+      : null);
+  return {
+    id: nextId,
+    d,
+    y,
+    c: raw.c ? String(raw.c).trim() : '日常消費',
+    s: raw.s ? String(raw.s).trim() : 'JSON匯入',
+    t: raw.t !== undefined && raw.t !== null ? String(raw.t).trim() : '',
+    a: amt,
+    b: typeof raw.b === 'number' ? raw.b : null,
+    cur: raw.cur ? String(raw.cur).trim() : 'TWD',
+    tag: raw.tag ? String(raw.tag).trim() : '其他/未分類',
+    tr: raw.tr ? 1 : 0,
+    ar: raw.ar !== undefined ? (raw.ar ? 1 : 0) : ((y && y < 2023) ? 1 : 0)
+  };
+}
+
+document.getElementById('importFile').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const st = document.getElementById('importStatus');
+  st.style.color = 'var(--success)';
+  if (file.name.endsWith('.json')) {
+    try {
+      const mode = document.getElementById('jsonImportMode') ? document.getElementById('jsonImportMode').value : 'merge';
+      const msg = await applyJsonTextImport(await file.text(), mode, st);
+      if (msg) st.textContent = msg;
+    } catch (err) {
+      st.style.color = 'var(--danger)';
+      st.textContent = '❌ JSON 解析失敗：' + err.message;
+    } finally {
+      e.target.value = '';
+    }
+  } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf);
+    const added = [];
+    let nextId = Math.max(0, ...state.records.map(x => x.id)) + 1;
+    wb.SheetNames.forEach(name => {
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1 });
+      rows.forEach(row => {
+        if (!row || row.length === 0) return;
+        const d = row[0] ? String(row[0]).slice(0,10) : '';
+        const t = row[1] ? String(row[1]) : '';
+        const a = typeof row[2] === 'number' ? row[2] : null;
+        if (t || a !== null) {
+          const y = /^20\d{2}/.test(d) ? parseInt(d.slice(0,4)) : null;
+          added.push({ id: nextId++, d, y, c: '匯入資料', s: name, t, a, cur: 'TWD', tag: '其他/未分類', tr: 0, ar: (y && y < 2023) ? 1 : 0 });
+        }
+      });
+    });
+    state.records = [...state.records, ...added];
+    await persistVault();
+    populateFilters(); renderDashboard(); renderRecords();
+    st.textContent = `✅ 成功從 Excel 新增 ${fmtNum(added.length)} 筆資料！`;
+  }
+};
+
+async function applyJsonTextImport(rawText, mode, statusEl) {
+  let cleaned = String(rawText || '').trim();
+  if (!cleaned) {
+    statusEl.style.color = 'var(--danger)';
+    statusEl.textContent = '❌ 請先貼上或選取 JSON 內容。';
+    return '';
+  }
+  // Strip optional markdown code fence if user copied ```json ... ```
+  cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  const parsed = JSON.parse(cleaned);
+  const rawRecords = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.records) ? parsed.records : null);
+  const metaObj = (!Array.isArray(parsed) && parsed && parsed.meta) ? parsed.meta : {};
+  if (!rawRecords) {
+    statusEl.style.color = 'var(--danger)';
+    statusEl.textContent = '❌ JSON 格式不符：請提供包含 records 陣列的物件，或直接提供紀錄陣列 [...]。';
+    return '';
+  }
+  statusEl.style.color = 'var(--success)';
+  if (mode === 'overwrite') {
+    if (!confirm(`確定要以「整包覆蓋」方式匯入 ${fmtNum(rawRecords.length)} 筆資料嗎？這會取代目前所有的紀錄。`)) {
+      return '';
+    }
+    let idCounter = 1;
+    state.records = rawRecords.map(r => normalizeImportedRecord(r, idCounter++));
+    state.meta = { ...(state.meta || {}), ...metaObj };
+    await persistVault();
+    populateFilters(); renderDashboard(); renderRecords();
+    return `✅ 已整包覆蓋匯入 ${fmtNum(state.records.length)} 筆資料（已加密存入本機）！`;
+  } else {
+    const seen = new Set(state.records.map(makeDedupKey));
+    let nextId = Math.max(0, ...state.records.map(x => x.id || 0)) + 1;
+    let addedCount = 0;
+    let skippedCount = 0;
+    const toAdd = [];
+    for (const raw of rawRecords) {
+      const norm = normalizeImportedRecord(raw, nextId);
+      const key = makeDedupKey(norm);
+      if (seen.has(key)) {
+        skippedCount++;
+      } else {
+        seen.add(key);
+        toAdd.push(norm);
+        nextId++;
+        addedCount++;
+      }
+    }
+    state.records = [...state.records, ...toAdd];
+    if (metaObj.source) {
+      state.meta = { ...(state.meta || {}), lastMergedSource: metaObj.source };
+    }
+    await persistVault();
+    populateFilters(); renderDashboard(); renderRecords();
+    return `✅ 合併完成：新增 ${fmtNum(addedCount)} 筆，自動過濾重複 ${fmtNum(skippedCount)} 筆（目前共 ${fmtNum(state.records.length)} 筆）！`;
+  }
+}
+
+document.getElementById('btnImportPastedJson').onclick = async () => {
+  const st = document.getElementById('pasteImportStatus');
+  const txt = document.getElementById('jsonPasteInput').value;
+  const mode = document.getElementById('pasteImportMode').value;
+  try {
+    const msg = await applyJsonTextImport(txt, mode, st);
+    if (msg) st.textContent = msg;
+  } catch (err) {
+    st.style.color = 'var(--danger)';
+    st.textContent = '❌ JSON 格式錯誤：' + err.message;
+  }
+};
+
+document.getElementById('btnClearPastedJson').onclick = () => {
+  document.getElementById('jsonPasteInput').value = '';
+  document.getElementById('pasteImportStatus').textContent = '';
+};
+
+document.getElementById('btnQuickSave').onclick = async () => {
+  const pkg = await encryptPayload(state, cryptoKey, authSalt);
+  const blob = new Blob([JSON.stringify(pkg)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `finance_backup_${new Date().toISOString().slice(0,10)}.enc`;
+  a.click();
+};
+
+function exportXlsx(rows, filename) {
+  const wb = XLSX.utils.book_new();
+  const data = rows.map(r => ({
+    '日期': r.d, '年份': r.y, '分類': r.c, '來源工作表': r.s,
+    '摘要明細': r.t, '金額': r.a, '幣別': r.cur, '標籤': r.tag,
+    '是否內轉': r.tr ? '是' : '否', '是否歸檔': r.ar ? '是' : '否'
+  }));
+  const ws = XLSX.utils.json_to_sheet(data);
+  XLSX.utils.book_append_sheet(wb, ws, '明細總表');
+  XLSX.writeFile(wb, filename);
+}
+document.getElementById('btnExportAllXlsx').onclick = () => exportXlsx(state.records, 'Finance_All_Records.xlsx');
+document.getElementById('btnExportFilteredXlsx').onclick = () => exportXlsx(getFilteredRecords(), 'Finance_Filtered_Records.xlsx');
+
+initAuthUI();
+</script>
+</body>
+</html>
