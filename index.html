@@ -108,11 +108,7 @@
 <div id="authScreen">
   <div class="auth-card">
     <h1>🔐 個人理財規劃管理系統</h1>
-    <p id="authSubtitle">首次使用請設定帳號與密碼，所有資料將以 AES-GCM-256 加密儲存於本機。</p>
-    <div class="field">
-      <label>帳號</label>
-      <input type="text" id="authUser" placeholder="例如：myfinance" autocomplete="username">
-    </div>
+    <p id="authSubtitle">首次使用請設定密碼，所有資料將以 AES-GCM-256 加密儲存於本機。</p>
     <div class="field">
       <label>密碼（遺失將無法解密舊資料）</label>
       <input type="password" id="authPass" placeholder="至少 6 碼" autocomplete="current-password">
@@ -461,36 +457,35 @@ async function initAuthUI() {
     document.getElementById('authPassConfirmWrap').classList.remove('hidden');
     document.getElementById('authSubmitBtn').textContent = '建立加密帳號並進入';
   } else {
-    document.getElementById('authSubtitle').textContent = '請輸入帳號與密碼以解密本機理財資料。';
+    document.getElementById('authSubtitle').textContent = '請輸入密碼以解密本機理財資料。';
     document.getElementById('authSubmitBtn').textContent = '解密並登入';
   }
 }
 
 document.getElementById('authSubmitBtn').onclick = async () => {
-  const u = document.getElementById('authUser').value.trim();
   const p = document.getElementById('authPass').value;
   const msg = document.getElementById('authMsg');
   msg.textContent = '';
-  if (!u || p.length < 6) { msg.textContent = '帳號必填，密碼至少 6 碼。'; return; }
+  if (p.length < 6) { msg.textContent = '密碼至少 6 碼。'; return; }
 
   const existing = await idbGet('vaultPkg');
   if (!existing) {
     const p2 = document.getElementById('authPassConfirm').value;
     if (p !== p2) { msg.textContent = '兩次密碼不一致。'; return; }
     authSalt = crypto.getRandomValues(new Uint8Array(16));
-    cryptoKey = await deriveKey(u + '::' + p, authSalt);
-    state = { records: [], meta: { user: u }, geminiKey: '' };
+    cryptoKey = await deriveKey(p, authSalt);
+    state = { records: [], meta: { authMode: 'password_only' }, geminiKey: '' };
     await persistVault();
     enterApp();
   } else {
     try {
-      const res = await decryptPayload(existing, u + '::' + p);
+      const res = await decryptPayload(existing, p);
       state = res.data;
       cryptoKey = res.key;
       authSalt = res.saltBytes;
       enterApp();
     } catch {
-      msg.textContent = '帳號或密碼錯誤，無法解密。';
+      msg.textContent = '密碼錯誤，無法解密。';
     }
   }
 };
@@ -503,7 +498,7 @@ document.getElementById('importEncLogin').onchange = async e => {
     const pkg = JSON.parse(txt);
     if (pkg.ct && pkg.salt && pkg.iv) {
       await idbSet('vaultPkg', pkg);
-      alert('已載入加密備份檔！請輸入原本的帳號密碼登入。');
+      alert('已載入加密備份檔！請輸入原本的密碼登入。');
       location.reload();
     } else {
       alert('這不是加密備份檔，請先登入後再從「匯入/匯出」載入一般 JSON。');
@@ -1032,6 +1027,12 @@ function exportXlsx(rows, filename) {
 document.getElementById('btnExportAllXlsx').onclick = () => exportXlsx(state.records, 'Finance_All_Records.xlsx');
 document.getElementById('btnExportFilteredXlsx').onclick = () => exportXlsx(getFilteredRecords(), 'Finance_Filtered_Records.xlsx');
 
+['authPass', 'authPassConfirm'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('keydown', e => {
+    if (e.key === 'Enter') document.getElementById('authSubmitBtn').click();
+  });
+});
 initAuthUI();
 </script>
 </body>
