@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v19</title>
+<title>個人理財規劃管理系統 v20</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -138,7 +138,7 @@
     <p id="authMsg" style="color:var(--danger);margin-top:10px;margin-bottom:0;"></p>
     <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);">
       直接匯入加密備份（<code>.enc</code>）或未加密資料（<code>.json</code>，匯出時再設密碼）：
-      <input type="file" id="importEncLogin" accept=".enc,.json" style="margin-top:6px;width:100%;">
+      <input type="file" id="importEncLogin" style="margin-top:6px;width:100%;">
     </div>
   </div>
 </div>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v19</h2>
+      <h2>💰 理財管理 v20</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -478,7 +478,7 @@
             <option value="overwrite">整包覆蓋（清空並以新 JSON 完整取代目前資料）</option>
           </select>
         </div>
-        <input type="file" id="importFile" accept=".json,.enc,.xlsx,.xls">
+        <input type="file" id="importFile">
         <div id="importStatus" style="margin-top:8px;font-size:13px;color:var(--success);"></div>
       </div>
 
@@ -1071,7 +1071,11 @@ document.getElementById('importEncLogin').onchange = async e => {
       enterApp();
       alert(`已直接載入未加密資料（共 ${fmtNum(state.records.length)} 筆）！\n提醒：點選右上角「💾 匯出加密備份」時，系統會跳出對話框請您輸入密碼進行加密。`);
     }
-  } catch (err) { alert('檔案格式錯誤：' + err.message); }
+  } catch (err) {
+    alert('檔案格式錯誤：' + err.message);
+  } finally {
+    e.target.value = '';
+  }
 };
 
 document.getElementById('btnLock').onclick = () => { location.reload(); };
@@ -2355,18 +2359,8 @@ document.getElementById('importFile').onchange = async e => {
   if (!file) return;
   const st = document.getElementById('importStatus');
   st.style.color = 'var(--success)';
-  if (file.name.endsWith('.json')) {
-    try {
-      const mode = document.getElementById('jsonImportMode') ? document.getElementById('jsonImportMode').value : 'merge';
-      const msg = await applyJsonTextImport(await file.text(), mode, st);
-      if (msg) st.textContent = msg;
-    } catch (err) {
-      st.style.color = 'var(--danger)';
-      st.textContent = '❌ JSON 解析失敗：' + err.message;
-    } finally {
-      e.target.value = '';
-    }
-  } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
+  const lowerName = file.name.toLowerCase();
+  if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls')) {
     const buf = await file.arrayBuffer();
     const wb = XLSX.read(buf);
     const added = [];
@@ -2388,6 +2382,30 @@ document.getElementById('importFile').onchange = async e => {
     await persistVault();
     populateFilters(); renderDashboard(); renderStocks(); renderRecords();
     st.textContent = `✅ 成功從 Excel 新增 ${fmtNum(added.length)} 筆資料！`;
+    e.target.value = '';
+  } else {
+    try {
+      const txt = await file.text();
+      let parsed = null;
+      try { parsed = JSON.parse(txt.trim()); } catch {}
+      if (parsed && !Array.isArray(parsed) && parsed.ct && parsed.salt && parsed.iv) {
+        if (!confirm('偵測到加密備份檔（.enc），匯入後將以該備份取代本機資料並重新登入。確定要載入嗎？')) {
+          return;
+        }
+        await idbSet('vaultPkg', parsed);
+        alert('✅ 已載入加密備份檔！頁面將重新整理，請輸入密碼登入。');
+        location.reload();
+        return;
+      }
+      const mode = document.getElementById('jsonImportMode') ? document.getElementById('jsonImportMode').value : 'merge';
+      const msg = await applyJsonTextImport(txt, mode, st);
+      if (msg) st.textContent = msg;
+    } catch (err) {
+      st.style.color = 'var(--danger)';
+      st.textContent = '❌ 檔案解析失敗（請確認為 .enc、.json 或 .xlsx 檔）：' + err.message;
+    } finally {
+      e.target.value = '';
+    }
   }
 };
 
