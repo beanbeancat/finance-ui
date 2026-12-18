@@ -100,7 +100,24 @@
     header h2 { font-size: 15px; }
     .kpi-val { font-size: 17px; }
   }
-</style>
+
+    .acct-summary-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:12px; }
+    .acct-sum-box { background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px 12px; }
+    .acct-sum-lbl { font-size:11px; color:var(--muted); margin-bottom:3px; }
+    .acct-sum-val { font-size:18px; font-weight:700; }
+    .acct-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:10px; }
+    .acct-item { background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:4px; }
+    .acct-item-top { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+    .acct-name { font-size:13px; font-weight:600; }
+    .acct-type-badge { font-size:10px; padding:2px 6px; border-radius:999px; background:rgba(37,99,235,0.12); color:var(--primary); font-weight:600; white-space:nowrap; }
+    .acct-type-td { background:rgba(217,119,6,0.14); color:#d97706; }
+    .acct-type-inv { background:rgba(16,185,129,0.14); color:#059669; }
+    .acct-bal { font-size:17px; font-weight:700; }
+    .acct-meta { font-size:11px; color:var(--muted); display:flex; justify-content:space-between; gap:6px; flex-wrap:wrap; }
+    .acct-edit-row { display:grid; grid-template-columns:1.5fr 1fr 0.7fr 0.7fr 1.1fr 1.1fr auto; gap:6px; align-items:center; margin-bottom:8px; }
+    @media (max-width: 768px) { .acct-edit-row { grid-template-columns:1fr 1fr; border-bottom:1px solid var(--border); padding-bottom:8px; } }
+
+  </style>
 </head>
 <body>
 
@@ -120,7 +137,7 @@
     <button class="btn btn-primary btn-full" id="authSubmitBtn">初始化並登入</button>
     <p id="authMsg" style="color:var(--danger);margin-top:10px;margin-bottom:0;"></p>
     <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);">
-      已有加密備份檔（<code>.enc</code>）？
+      直接匯入加密備份（<code>.enc</code>）或未加密資料（<code>.json</code>，匯出時再設密碼）：
       <input type="file" id="importEncLogin" accept=".enc,.json" style="margin-top:6px;width:100%;">
     </div>
   </div>
@@ -129,7 +146,10 @@
 <!-- Main App -->
 <div id="app" class="hidden">
   <header>
-    <h2>💰 理財管理</h2>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <h2>💰 理財管理 v17</h2>
+      <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
+    </div>
     <div class="header-actions">
       <button class="btn btn-outline btn-sm" id="btnQuickSave">💾 匯出加密備份</button>
       <button class="btn btn-outline btn-sm" id="btnLock">🔒 鎖定</button>
@@ -139,6 +159,7 @@
   <div class="container">
     <div class="tabs">
       <button class="tab-btn active" data-tab="dashboard">📊 統計總覽</button>
+      <button class="tab-btn" data-tab="stocks">📈 股票損益</button>
       <button class="tab-btn" data-tab="records">📋 收支明細</button>
       <button class="tab-btn" data-tab="ai">🤖 AI 智慧搜尋</button>
       <button class="tab-btn" data-tab="sync">☁️ 匯入/匯出/同步</button>
@@ -146,6 +167,22 @@
 
     <!-- Tab: Dashboard -->
     <section id="tab-dashboard">
+      <!-- Account Balances (Stock / Asset View) -->
+      <div class="card" id="acctOverviewCard">
+        <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <div>
+            <span>🏦 帳戶餘額總覽（目前存量資產）</span>
+            <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:6px;">不受下方期間篩選影響；基準日後的新增明細會自動加減（活存）</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" id="btnToggleAcctDetail">收合明細</button>
+            <button class="btn btn-primary btn-sm" id="btnEditAccounts">✏️ 校準 / 管理帳戶</button>
+          </div>
+        </div>
+        <div class="acct-summary-grid" id="acctSummaryGrid"></div>
+        <div class="acct-grid" id="acctCardsGrid"></div>
+      </div>
+
       <div class="card" style="padding:10px 14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
         <span style="font-size:13px;font-weight:600;">統計範圍：</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -153,27 +190,194 @@
             <option value="active">預設（2023 年後，隱藏歸檔）</option>
             <option value="all">全部年份（含 2002–2022 歸檔）</option>
           </select>
+          <select id="dashSheet" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+            <option value="">全部 Tab（來源）</option>
+          </select>
           <select id="dashCat" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
             <option value="">全部分類</option>
           </select>
+          <select id="dashCurMode" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+            <option value="twd_plus_usd">幣別：含 USD / JPY 折合台幣</option>
+            <option value="twd_only">幣別：僅統計 TWD</option>
+          </select>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);">
+            USD匯率
+            <input type="number" id="dashUsdRate" step="0.1" value="32.5" style="width:66px;padding:5px 7px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);">
+            JPY匯率
+            <input type="number" id="dashJpyRate" step="0.001" value="0.215" style="width:72px;padding:5px 7px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+          </label>
         </div>
       </div>
 
       <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">總筆數</div><div class="kpi-val" id="kpiCount">0</div></div>
-        <div class="kpi-card"><div class="kpi-label">總收入（TWD，不含內轉）</div><div class="kpi-val pos" id="kpiIncome">0</div></div>
-        <div class="kpi-card"><div class="kpi-label">總支出（TWD，不含內轉）</div><div class="kpi-val neg" id="kpiExpense">0</div></div>
-        <div class="kpi-card"><div class="kpi-label">淨現金流（TWD）</div><div class="kpi-val" id="kpiNet">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">期間筆數</div><div class="kpi-val" id="kpiCount">0</div></div>
+        <div class="kpi-card"><div class="kpi-label" id="kpiIncLabel">總收入（含USD折台）</div><div class="kpi-val pos" id="kpiIncome">0</div></div>
+        <div class="kpi-card"><div class="kpi-label" id="kpiExpLabel">總支出（含USD折台）</div><div class="kpi-val neg" id="kpiExpense">0</div></div>
+        <div class="kpi-card"><div class="kpi-label" id="kpiNetLabel">淨現金流（含USD折台）</div><div class="kpi-val" id="kpiNet">0</div></div>
+        <div class="kpi-card hidden" id="kpiUsdWrap"><div class="kpi-label">美金期間淨流量（USD）</div><div class="kpi-val" id="kpiUsd">0</div><div id="kpiUsdSub" style="font-size:11px;color:var(--muted);margin-top:2px;"></div></div>
+        <div class="kpi-card hidden" id="kpiJpyWrap"><div class="kpi-label">日圓期間淨流量（JPY）</div><div class="kpi-val" id="kpiJpy">0</div><div id="kpiJpySub" style="font-size:11px;color:var(--muted);margin-top:2px;"></div></div>
       </div>
 
       <div class="charts-grid">
         <div class="card">
-          <div class="card-title">年度收支趨勢（TWD）</div>
+          <div class="card-title">年度收支與淨現金流趨勢（TWD）</div>
           <div class="chart-wrap"><canvas id="chartYear"></canvas></div>
         </div>
         <div class="card">
           <div class="card-title">標籤支出占比（TWD）</div>
           <div class="chart-wrap"><canvas id="chartTag"></canvas></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>📅 每月收入 / 支出與淨現金流趨勢</span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select id="dashMonthYear" style="padding:5px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+              <option value="recent12">近 12 個月</option>
+              <option value="all">全部月份</option>
+            </select>
+          </div>
+        </div>
+        <div class="chart-wrap" style="height:280px;"><canvas id="chartMonth"></canvas></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>📋 每月 / 每年 淨收入與支出明細</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" id="btnCashMonthly">按月明細</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnCashYearly">按年明細</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnExportCashflowXlsx">📥 匯出收支表 .xlsx</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>期間</th>
+                <th>筆數</th>
+                <th>總收入</th>
+                <th>總支出</th>
+                <th>淨收入 / 支出</th>
+                <th>淨儲蓄率</th>
+              </tr>
+            </thead>
+            <tbody id="cashflowTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab: Stocks P&L Summary -->
+    <section id="tab-stocks" class="hidden">
+      <div class="card" style="padding:12px 14px;">
+        <div class="card-title" style="margin-bottom:10px;">
+          <span>📈 各股票代號獨立損益總表（台股 / 美股 / ETF）</span>
+          <button class="btn btn-outline btn-sm" id="btnExportStocksXlsx">📥 匯出股票損益 .xlsx</button>
+        </div>
+        <div class="filters">
+          <input type="text" id="stockSearch" placeholder="搜尋股票代號（如 2330、00687B、IONQ）...">
+          <select id="stockScope">
+            <option value="all">對象：全部（本人＋子女）</option>
+            <option value="self">對象：僅本人（排除子女）</option>
+            <option value="kids">對象：僅子女（文／緯）</option>
+          </select>
+          <select id="stockCur">
+            <option value="all">幣別：全部（TWD＋USD）</option>
+            <option value="TWD">幣別：僅台幣（TWD）</option>
+            <option value="USD">幣別：僅美金（USD）</option>
+          </select>
+          <select id="stockRange">
+            <option value="all">期間：全部年份（含歸檔）</option>
+            <option value="active">期間：僅 2023 年後</option>
+          </select>
+          <select id="stockYear">
+            <option value="">年份：全部</option>
+          </select>
+          <select id="stockSort">
+            <option value="pnl_desc">排序：已實現損益 高 → 低</option>
+            <option value="div_desc">排序：累積配息 高 → 低</option>
+            <option value="twd_net_desc">排序：折合台幣淨額 高 → 低</option>
+            <option value="count_desc">排序：交易筆數 多 → 少</option>
+            <option value="ticker_asc">排序：股票代號 A → Z</option>
+          </select>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span style="font-size:12px;color:var(--muted);white-space:nowrap;">USD匯率</span>
+            <input type="number" id="stockUsdRate" step="0.1" value="32.5" style="width:76px;">
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">追蹤股票檔數</div><div class="kpi-val" id="stkKpiTickers">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">累積已實現損益（折合台幣）</div><div class="kpi-val" id="stkKpiPnl">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">累積配息（折合台幣）</div><div class="kpi-val pos" id="stkKpiDiv">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">台股現金流淨額（TWD）</div><div class="kpi-val" id="stkKpiTwdNet">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">美股現金流淨額（USD）</div><div class="kpi-val" id="stkKpiUsdNet">0</div></div>
+      </div>
+
+      <div class="charts-grid">
+        <div class="card">
+          <div class="card-title">📅 年度股票收益趨勢（已實現損益＋配息，折合台幣）</div>
+          <div class="chart-wrap"><canvas id="chartStockYear"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-title">前 12 大標的已實現損益＋配息（折合台幣）</div>
+          <div class="chart-wrap"><canvas id="chartStocks"></canvas></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>📅 年度股票收益統計表（折合台幣）</span>
+          <span id="stockYearHint" style="font-size:12px;color:var(--muted);font-weight:400;"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>年份</th>
+                <th>交易筆數</th>
+                <th>總投入（折台）</th>
+                <th>總收回（折台）</th>
+                <th>已實現損益（折台）</th>
+                <th>累積配息（折台）</th>
+                <th>年度總收益（損益＋配息）</th>
+                <th>現金流淨額（折台）</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="stockYearBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>各股明細統計（點擊「看明細」可跳轉該股所有紀錄）</span>
+          <span id="stockTableHint" style="font-size:12px;color:var(--muted);font-weight:400;"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>股票代號</th>
+                <th>幣別</th>
+                <th>筆數</th>
+                <th>總投入（流出）</th>
+                <th>總收回（流入）</th>
+                <th>已實現損益</th>
+                <th>累積配息</th>
+                <th>現金流淨額</th>
+                <th>折合台幣（淨額）</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="stocksBody"></tbody>
+          </table>
         </div>
       </div>
     </section>
@@ -186,7 +390,8 @@
           <button class="btn btn-primary btn-sm" id="btnAddRecord">＋ 新增紀錄</button>
         </div>
         <div class="filters">
-          <input type="text" id="fSearch" placeholder="搜尋摘要 / 標籤 / 工作表...">
+          <input type="text" id="fSearch" placeholder="搜尋摘要 / 標籤 / 股票代號 / Tab...">
+          <select id="fSheet"><option value="">全部 Tab（來源）</option></select>
           <select id="fCat"><option value="">全部分類</option></select>
           <select id="fYear"><option value="">全部年份</option></select>
           <select id="fTag"><option value="">全部標籤</option></select>
@@ -228,16 +433,17 @@
       <div class="card">
         <div class="card-title">🤖 AI 智慧搜尋與排查（預設跨全部年份，含 2002–2022 歸檔）</div>
         <p style="font-size:13px;color:var(--muted);margin-bottom:10px;">
-          輸入自然語言或關鍵字（例如：「汽車保養」、「輪胎」、「驗車」、「房屋裝潢」、「醫療」），系統會立即在本機全庫（含歸檔舊資料）篩選並計算總額。
+          支援<strong>中文自然語言與日期辨識</strong>（例如：「2026年五月的支出大於收入。分析為什麼」、「今年5月花最多的是什麼」、「去年12月餐飲」）或關鍵字搜尋（空白分隔代表 OR），系統會自動辨識期間、拆出非內轉實質收支與前十大收支排行。
         </p>
         <div class="ai-presets">
+          <button class="btn btn-outline btn-sm" onclick="quickAI('2026年五月的支出大於收入。分析為什麼')">📅 2026年5月收支分析</button>
           <button class="btn btn-outline btn-sm" onclick="quickAI('汽車保養 機油 輪胎 驗車')">🚗 汽車保養花費</button>
           <button class="btn btn-outline btn-sm" onclick="quickAI('醫院 診所 醫療 藥 牙科 開刀')">🏥 醫療總支出</button>
           <button class="btn btn-outline btn-sm" onclick="quickAI('學費 補習 家教 英語')">📚 教育費統計</button>
           <button class="btn btn-outline btn-sm" onclick="quickAI('房貸 管理費 裝潢 水電')">🏠 房屋與水電</button>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <input type="text" id="aiQuery" placeholder="輸入想搜尋的問題或關鍵字（空白分隔代表 OR）" style="flex:1;min-width:220px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+          <input type="text" id="aiQuery" placeholder="例如：2026年五月的支出大於收入。分析為什麼  或  汽車保養 輪胎" style="flex:1;min-width:220px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
           <button class="btn btn-primary" id="btnLocalAISearch">🔍 立即搜尋統計</button>
           <button class="btn btn-outline" id="btnCopyPrompt">📋 複製脫敏 Gemini Prompt</button>
         </div>
@@ -323,35 +529,38 @@
   <div class="modal">
     <h3 id="modalTitle">新增紀錄</h3>
     <input type="hidden" id="editId">
+    <div class="field">
+      <label>來源 Tab（工作表）</label>
+      <select id="mSheetSelect"></select>
+      <input type="text" id="mSheetCustom" class="hidden" placeholder="輸入自訂來源名稱" style="margin-top:6px;">
+    </div>
     <div class="field"><label>日期</label><input type="date" id="mDate"></div>
     <div class="field">
-      <label>分類</label>
-      <select id="mCat">
-        <option>日常消費</option><option>房屋費用</option><option>薪資收入</option>
-        <option>銀行台幣</option><option>銀行外幣</option><option>投資理財</option><option>保險與教育</option>
-      </select>
+      <label>分類（支援「子女」及各「股票:代號」獨立類別）</label>
+      <select id="mCat"></select>
     </div>
+    <div class="field"><label>摘要明細</label><input type="text" id="mDesc" placeholder="例如：買入2330台積電、拿鐵、汽車保養"></div>
     <div class="field">
-      <label>來源帳戶/工作表</label>
-      <input type="text" id="mSheet" placeholder="例如：信用卡及現金消費、玉山銀行">
-      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
-        <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;border-radius:999px;" onclick="selectPresetSheet('信用卡及現金消費')">信用卡及現金消費</button>
-        <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;border-radius:999px;" onclick="selectPresetSheet('玉山銀行')">玉山銀行</button>
-        <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;border-radius:999px;" onclick="selectPresetSheet('富邦銀')">富邦銀</button>
-        <button type="button" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11px;border-radius:999px;" onclick="selectPresetSheet('中信銀')">中信銀</button>
-      </div>
-    </div>
-    <div class="field"><label>摘要明細</label><input type="text" id="mDesc" placeholder="例如：拿鐵、汽車保養"></div>
-    <div class="field">
-      <label>金額（支出請填負數，可點下方切換正負）</label>
+      <label>金額與幣別（支出請填負數，可點右側切換正負）</label>
       <div style="display:flex;gap:8px;align-items:center;">
         <input type="number" step="0.01" inputmode="decimal" id="mAmount" placeholder="例如 -150 或 150" style="flex:1;">
-        <button type="button" class="btn btn-outline btn-sm" id="btnToggleSign">＋/－ 切換</button>
+        <select id="mCur" style="width:92px;">
+          <option value="TWD">TWD</option>
+          <option value="USD">USD</option>
+          <option value="JPY">JPY</option>
+          <option value="CNY">CNY</option>
+          <option value="FX">FX</option>
+        </select>
+        <button type="button" class="btn btn-outline btn-sm" id="btnToggleSign">＋/－</button>
       </div>
     </div>
+
+    <!-- Dynamic Tab-Specific Fields Container -->
+    <div id="dynamicTabFields" style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:14px;"></div>
+
     <div class="field">
       <label>標籤（可點選建議項目，或自行輸入新標籤）</label>
-      <input type="text" id="mTag" list="tagSuggestions" placeholder="例如：交通/汽機車">
+      <input type="text" id="mTag" list="tagSuggestions" placeholder="例如：投資/股票、子女、交通/汽機車">
       <datalist id="tagSuggestions"></datalist>
       <div id="tagChips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;"></div>
     </div>
@@ -366,16 +575,341 @@
   </div>
 </div>
 
+<!-- Export Password Modal (for unencrypted login imports) -->
+<div id="exportPassModal" class="modal-bg hidden">
+  <div class="modal" style="max-width:400px;">
+    <h3>🔐 設定加密匯出密碼</h3>
+    <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">
+      您目前是以「未加密資料」登入瀏覽。匯出加密備份（<code>.enc</code>）前，請設定一組密碼以 AES-GCM-256 加密保護您的理財資料。
+    </p>
+    <div class="field">
+      <label>設定密碼（至少 6 碼）</label>
+      <input type="password" id="expPass1" placeholder="請輸入密碼">
+    </div>
+    <div class="field">
+      <label>確認密碼</label>
+      <input type="password" id="expPass2" placeholder="再次輸入密碼">
+    </div>
+    <p id="expPassMsg" style="color:var(--danger);font-size:12px;margin-bottom:8px;"></p>
+    <div class="modal-footer">
+      <button class="btn btn-outline" id="btnCancelExpPass">取消</button>
+      <button class="btn btn-primary" id="btnConfirmExpPass">加密並匯出 .enc</button>
+    </div>
+  </div>
+</div>
+
+  <!-- Account Balances Calibration Modal -->
+  <div id="acctModal" class="modal-backdrop hidden">
+    <div class="modal" style="max-width:860px;width:95%;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;">🏦 校準 / 管理帳戶餘額</h3>
+        <button class="btn btn-outline btn-sm" id="btnCloseAcctModal">✕</button>
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 10px 0;">
+        設定各帳戶在「基準日」的實際餘額。勾選 <b>自動追蹤</b>（適合活存）時，系統會自動把「基準日之後」該來源與幣別的所有記帳（含內轉）加減至餘額；<b>定存</b>建議取消勾選，到期異動時再手動更新。
+      </p>
+      <div style="overflow-x:auto;max-height:55vh;overflow-y:auto;padding-right:4px;">
+        <div id="acctEditList"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" id="btnAddAcctRow">＋ 新增帳戶</button>
+          <button class="btn btn-outline btn-sm" id="btnResetDefaultAccts">↺ 還原 Excel 預設餘額</button>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-outline btn-sm" id="btnCancelAcctModal">取消</button>
+          <button class="btn btn-primary btn-sm" id="btnSaveAcctModal">💾 儲存餘額設定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
 <script>
 // === State & Crypto Helpers ===
 const DB_NAME = 'PersonalFinanceDB_v1';
 const STORE_NAME = 'vault';
-let state = { records: [], meta: {}, geminiKey: '' };
+let state = { records: [], meta: {}, geminiKey: '', accounts: [] };
+
+const DEFAULT_ACCOUNTS = [
+  { id: 'acct_first_twd', name: '一銀（台幣活存）', sheet: '一銀', cur: 'TWD', type: '活存', baseBal: 281206, baseDate: '2026-11-05', autoTrack: true, note: '薪轉主帳戶' },
+  { id: 'acct_kgi_twd', name: '凱基銀（台幣活存）', sheet: '凱基銀', cur: 'TWD', type: '活存', baseBal: 113498, baseDate: '2026-12-16', autoTrack: true, note: '台股交割戶' },
+  { id: 'acct_sinopac_td', name: '永豐銀行（台幣定存）', sheet: '永豐銀行', cur: 'TWD', type: '定存', baseBal: 107415, baseDate: '2026-08-24', autoTrack: false, note: '1Y 1.715% 機動利率' },
+  { id: 'acct_ctbc_twd', name: '中信銀（台幣活存）', sheet: '中信銀', cur: 'TWD', type: '活存', baseBal: 73516, baseDate: '2026-10-12', autoTrack: true, note: '' },
+  { id: 'acct_cathay_twd', name: '國泰世華（台幣活存）', sheet: '國泰世華', cur: 'TWD', type: '活存', baseBal: 73012, baseDate: '2026-10-15', autoTrack: true, note: '' },
+  { id: 'acct_esun_twd', name: '玉山銀行（台幣活存）', sheet: '玉山銀行', cur: 'TWD', type: '活存', baseBal: 60562, baseDate: '2026-09-22', autoTrack: true, note: '' },
+  { id: 'acct_fubon_twd', name: '富邦銀（台幣活存）', sheet: '富邦銀', cur: 'TWD', type: '活存', baseBal: 6536, baseDate: '2026-10-20', autoTrack: true, note: '房貸扣款戶' },
+  { id: 'acct_esun_jpy_sav', name: '玉山銀行（日圓活存）', sheet: '玉山銀行', cur: 'JPY', type: '活存', baseBal: 404947, baseDate: '2026-10-03', autoTrack: true, note: '日圓活期存款' },
+  { id: 'acct_esun_jpy_td', name: '玉山銀行（日圓定存）', sheet: '玉山銀行', cur: 'JPY', type: '定存', baseBal: 7300000, baseDate: '2026-10-03', autoTrack: false, note: '90萬+400萬+100萬+100萬+40萬 (0.15%)' },
+  { id: 'acct_fidelity_usd', name: 'Fidelity（美金現金）', sheet: 'Fidelity', cur: 'USD', type: '證券/美股', baseBal: 0, baseDate: '2026-12-18', autoTrack: true, note: '可點校準填入目前美金現金餘額' }
+];
+
+function ensureAccountsInitialized() {
+  if (!Array.isArray(state.accounts) || state.accounts.length === 0) {
+    state.accounts = DEFAULT_ACCOUNTS.map(a => ({ ...a }));
+  }
+}
+
+function calcAccountLiveBalance(acct) {
+  const base = Number(acct.baseBal) || 0;
+  if (!acct.autoTrack || !acct.sheet) return { live: base, delta: 0, cnt: 0 };
+  const baseDate = acct.baseDate || '1900-01-01';
+  let delta = 0, cnt = 0;
+  for (const r of state.records) {
+    if (r.s === acct.sheet && (r.cur || 'TWD') === acct.cur && typeof r.a === 'number' && r.d && r.d > baseDate) {
+      delta += r.a;
+      cnt++;
+    }
+  }
+  return { live: base + delta, delta, cnt };
+}
+
+function renderAccountsOverview() {
+  ensureAccountsInitialized();
+  const sumGrid = document.getElementById('acctSummaryGrid');
+  const cardsGrid = document.getElementById('acctCardsGrid');
+  if (!sumGrid || !cardsGrid) return;
+
+  const usdRate = typeof getUsdRate === 'function' ? getUsdRate() : 32.5;
+  const jpyRate = typeof getJpyRate === 'function' ? getJpyRate() : 0.215;
+
+  let totTwd = 0, totJpy = 0, totJpySav = 0, totJpyTd = 0, totUsd = 0;
+  const computed = state.accounts.map(acct => {
+    const res = calcAccountLiveBalance(acct);
+    if (acct.cur === 'TWD') totTwd += res.live;
+    else if (acct.cur === 'JPY') {
+      totJpy += res.live;
+      if (acct.type === '定存') totJpyTd += res.live; else totJpySav += res.live;
+    } else if (acct.cur === 'USD') totUsd += res.live;
+    return { acct, ...res };
+  });
+
+  const totAllTwd = totTwd + totJpy * jpyRate + totUsd * usdRate;
+
+  sumGrid.innerHTML = `
+    <div class="acct-sum-box">
+      <div class="acct-sum-lbl">台幣帳戶總餘額（TWD）</div>
+      <div class="acct-sum-val pos">${fmtNum(totTwd)} <span style="font-size:12px;font-weight:500;">TWD</span></div>
+    </div>
+    <div class="acct-sum-box">
+      <div class="acct-sum-lbl">日圓帳戶總餘額（活存+定存）</div>
+      <div class="acct-sum-val pos">${fmtNum(totJpy)} <span style="font-size:12px;font-weight:500;">JPY</span></div>
+      <div style="font-size:11px;color:var(--muted);margin-top:2px;">活存 ${fmtNum(totJpySav)} / 定存 ${fmtNum(totJpyTd)}（≈ ${fmtNum(totJpy * jpyRate)} TWD）</div>
+    </div>
+    <div class="acct-sum-box">
+      <div class="acct-sum-lbl">美金帳戶總餘額（USD）</div>
+      <div class="acct-sum-val ${totUsd >= 0 ? 'pos' : 'neg'}">${totUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span style="font-size:12px;font-weight:500;">USD</span></div>
+      <div style="font-size:11px;color:var(--muted);margin-top:2px;">≈ ${fmtNum(totUsd * usdRate)} TWD</div>
+    </div>
+    <div class="acct-sum-box" style="border-color:var(--primary);background:rgba(37,99,235,0.06);">
+      <div class="acct-sum-lbl" style="color:var(--primary);font-weight:600;">合計存款總資產（折合 TWD）</div>
+      <div class="acct-sum-val" style="color:var(--primary);">${fmtNum(totAllTwd)} <span style="font-size:12px;font-weight:500;">TWD</span></div>
+    </div>
+  `;
+
+  cardsGrid.innerHTML = computed.map(({ acct, live, delta, cnt }) => {
+    const typeCls = acct.type === '定存' ? 'acct-type-badge acct-type-td' : (acct.type === '證券/美股' ? 'acct-type-badge acct-type-inv' : 'acct-type-badge');
+    const balStr = acct.cur === 'USD'
+      ? live.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' USD'
+      : fmtNum(live) + ' ' + acct.cur;
+    const deltaStr = cnt > 0
+      ? `<span style="color:${delta >= 0 ? 'var(--success)' : 'var(--danger)'};">基準後 ${delta >= 0 ? '+' : ''}${acct.cur === 'USD' ? delta.toFixed(2) : fmtNum(delta)} (${cnt}筆)</span>`
+      : `<span>基準日 ${escapeHtml(acct.baseDate || '-')}</span>`;
+    return `
+      <div class="acct-item">
+        <div class="acct-item-top">
+          <span class="acct-name">${escapeHtml(acct.name)}</span>
+          <span class="${typeCls}">${escapeHtml(acct.type || '活存')}</span>
+        </div>
+        <div class="acct-bal ${live >= 0 ? 'pos' : 'neg'}">${balStr}</div>
+        <div class="acct-meta">
+          ${deltaStr}
+          ${acct.note ? `<span title="${escapeHtml(acct.note)}" style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(acct.note)}</span>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
 let cryptoKey = null;
 let authSalt = null;
+let isUnencryptedSession = false;
+
+const CREDIT_CARD_TABS = [
+  '國泰cube卡', '星展信用卡', '玉山熊本熊卡', '玉山ubear卡', '中國信託LINE鼎極卡'
+];
+
+const ALL_TABS = [
+  ...CREDIT_CARD_TABS,
+  '信用卡及現金消費', '教育費與保單', '玉山銀行', '一銀', '永豐銀行',
+  '富邦銀', '富邦銀外幣', '國泰世華', '中信銀外幣', '中信銀',
+  '凱基銀', '保險給付', 'Fidelity', '期貨', '投資整理',
+  '兆豐銀行外幣', '兆豐銀行', 'income', '房屋費用', 'Askey',
+  '元大銀外幣', '元大銀行', '台新銀行', '中壽投資型保單', '中國交通銀行',
+  'Fidelity(old)'
+];
+
+const BASE_CATEGORIES = [
+  '日常消費', '房屋費用', '薪資收入', '銀行台幣', '銀行外幣',
+  '投資理財', '投資損益', '保險與教育', '保險理賠', '子女'
+];
+
+const TAB_FIELD_SCHEMAS = {
+  '凱基銀': {
+    defaultCat: '銀行台幣', defaultCur: 'TWD',
+    title: '凱基銀專屬欄位（支援子女「文／緯」與股票代號獨立類別）',
+    fields: [
+      { key: 'isKids', label: '歸類為「子女」（文／緯項目）', type: 'checkbox' },
+      { key: 'ticker', label: '股票代號（輸入後可自動設為 股票:代號 類別）', type: 'text', placeholder: '例如：2330、00687B、2646、00950B' },
+      { key: 'autoStockCat', label: '自動以「股票:代號」作為此筆類別', type: 'checkbox', defaultChecked: true },
+      { key: 'price', label: '價位', type: 'number', step: '0.01', placeholder: '成交單價' },
+      { key: 'qty', label: '數量／張數', type: 'text', placeholder: '例如：1張 或 500股' },
+      { key: 'div', label: '配息金額', type: 'number', step: '0.01', placeholder: '配息（選填）' },
+      { key: 'pnl', label: '已實現損益', type: 'number', step: '0.01', placeholder: '賣出損益（選填）' }
+    ]
+  },
+  'Fidelity': {
+    defaultCat: '投資損益', defaultCur: 'USD',
+    title: 'Fidelity 美股專屬欄位（預設 USD）',
+    fields: [
+      { key: 'ticker', label: '美股 / ETF 代號', type: 'text', placeholder: '例如：IONQ、NVDA、AVGO、INTC、FFFEX' },
+      { key: 'autoStockCat', label: '自動以「股票:代號」作為此筆類別', type: 'checkbox', defaultChecked: true },
+      { key: 'acctType', label: '帳戶別', type: 'select', options: ['INDIVIDUAL', 'ROTH IRA', '其他'] },
+      { key: 'price', label: '成交價 (USD)', type: 'number', step: '0.0001', placeholder: '單價' },
+      { key: 'qty', label: '股數 / 單位數', type: 'number', step: '0.001', placeholder: '股數' },
+      { key: 'fee', label: '手續費 (USD)', type: 'number', step: '0.01', placeholder: '選填' }
+    ]
+  },
+  'Fidelity(old)': {
+    defaultCat: '投資損益', defaultCur: 'USD',
+    title: 'Fidelity(old) 美股專屬欄位（預設 USD）',
+    fields: [
+      { key: 'ticker', label: '美股 / 基金代號', type: 'text', placeholder: '例如：NGCAX、ICHKX' },
+      { key: 'autoStockCat', label: '自動以「股票:代號」作為此筆類別', type: 'checkbox', defaultChecked: true },
+      { key: 'acctType', label: '帳戶別', type: 'select', options: ['INDIVIDUAL', 'ROTH IRA', '其他'] },
+      { key: 'price', label: '成交價 (USD)', type: 'number', step: '0.0001' },
+      { key: 'qty', label: '單位數', type: 'number', step: '0.001' }
+    ]
+  },
+  '保險給付': {
+    defaultCat: '保險理賠', defaultCur: 'TWD',
+    title: '保險給付專屬欄位',
+    fields: [
+      { key: 'submitDate', label: '送件日期', type: 'date' },
+      { key: 'insurer', label: '保險公司／團保來源', type: 'select', options: ['三商人壽', '凱基人壽(原中國人壽)', '亞旭團保', '奕力團保', '仲琦團保(南山)', '富邦產物', '其他'] },
+      { key: 'actualCost', label: '實際醫療支出', type: 'number', step: '1', placeholder: '選填' },
+      { key: 'bank', label: '轉入銀行', type: 'text', placeholder: '例如：第一銀行、永豐銀行、兆豐銀' }
+    ]
+  },
+  '信用卡及現金消費': {
+    defaultCat: '日常消費', defaultCur: 'TWD',
+    title: '信用卡及現金消費專屬欄位',
+    fields: [
+      { key: 'payMethod', label: '付款方式／卡片', type: 'select', options: ['國泰cube卡', '星展信用卡', '玉山熊本熊卡', '玉山ubear卡', '中國信託LINE鼎極卡', '現金', '街口帳戶', 'Apple Pay', '其他'] },
+      { key: 'subNote', label: '消費備註（如 Travel / Car / 紅利折抵）', type: 'text', placeholder: '選填' }
+    ]
+  },
+  'income': {
+    defaultCat: '薪資收入', defaultCur: 'TWD',
+    title: '薪資收入 (income) 專屬欄位',
+    fields: [
+      { key: 'taxable', label: '應稅薪資', type: 'number', step: '1' },
+      { key: 'gross', label: '應發金額', type: 'number', step: '1' },
+      { key: 'deduct', label: '扣款金額', type: 'number', step: '1' },
+      { key: 'bonus', label: '獎金', type: 'number', step: '1' }
+    ]
+  },
+  'Askey': {
+    defaultCat: '薪資收入', defaultCur: 'TWD',
+    title: 'Askey 薪資專屬欄位',
+    fields: [
+      { key: 'gross', label: '稅前金額', type: 'number', step: '1' },
+      { key: 'note', label: '備註', type: 'text' }
+    ]
+  },
+  '期貨': {
+    defaultCat: '投資損益', defaultCur: 'TWD',
+    title: '期貨專屬欄位',
+    fields: [
+      { key: 'broker', label: '期貨商', type: 'select', options: ['凱基期貨', '富邦期貨', '其他'] },
+      { key: 'pnl', label: '出入金／損益備註', type: 'text' }
+    ]
+  },
+  '投資整理': {
+    defaultCat: '投資損益', defaultCur: 'TWD',
+    title: '投資整理專屬欄位',
+    fields: [
+      { key: 'bank', label: '銀行／機構', type: 'text', placeholder: '例如：國泰世華、凱基銀、元大銀' },
+      { key: 'investAmt', label: '投入金額', type: 'number', step: '0.01' },
+      { key: 'redeemAmt', label: '贖回金額', type: 'number', step: '0.01' },
+      { key: 'fxRate', label: '匯率', type: 'number', step: '0.001' }
+    ]
+  },
+  '中壽投資型保單': {
+    defaultCat: '投資損益', defaultCur: 'TWD',
+    title: '中壽投資型保單專屬欄位',
+    fields: [
+      { key: 'investAmt', label: '保費投入', type: 'number', step: '1' },
+      { key: 'redeemAmt', label: '贖回金額', type: 'number', step: '1' },
+      { key: 'note', label: '備註', type: 'text' }
+    ]
+  },
+  '教育費與保單': {
+    defaultCat: '保險與教育', defaultCur: 'TWD',
+    title: '教育費與保單專屬欄位',
+    fields: [
+      { key: 'target', label: '對象（如 文 / 緯 / 本人）', type: 'text' },
+      { key: 'note', label: '保單／課程備註', type: 'text' }
+    ]
+  },
+  '房屋費用': {
+    defaultCat: '房屋費用', defaultCur: 'TWD',
+    title: '房屋費用專屬欄位',
+    fields: [
+      { key: 'target', label: '項目（房貸 / 管理費 / 水電 / 裝潢）', type: 'text' },
+      { key: 'note', label: '備註', type: 'text' }
+    ]
+  }
+};
+
+function getTabSchema(tabName) {
+  if (TAB_FIELD_SCHEMAS[tabName]) return TAB_FIELD_SCHEMAS[tabName];
+  if (CREDIT_CARD_TABS.includes(tabName)) {
+    return {
+      defaultCat: '日常消費', defaultCur: 'TWD',
+      title: `${tabName} 信用卡專屬欄位`,
+      fields: [
+        { key: 'statementMonth', label: '對帳單月份', type: 'month' },
+        { key: 'cardLast4', label: '卡號末四碼', type: 'text', placeholder: '例如：0354、0583' },
+        { key: 'subNote', label: '消費備註（如 分期 / 回饋折抵 / Travel）', type: 'text', placeholder: '選填' }
+      ]
+    };
+  }
+  if (/外幣/.test(tabName)) {
+    return {
+      defaultCat: '銀行外幣', defaultCur: 'USD',
+      title: `${tabName} 外幣帳戶專屬欄位`,
+      fields: [
+        { key: 'fxRate', label: '匯率', type: 'number', step: '0.0001', placeholder: '例如：32.5' },
+        { key: 'twdAmt', label: '台幣支出／收入', type: 'number', step: '1', placeholder: '對應台幣金額' },
+        { key: 'fxDiff', label: '匯差損益', type: 'number', step: '1', placeholder: '選填' }
+      ]
+    };
+  }
+  return {
+    defaultCat: '銀行台幣', defaultCur: 'TWD',
+    title: `${tabName || '帳戶'} 銀行帳戶專屬欄位`,
+    fields: [
+      { key: 'bal', label: '帳戶結餘', type: 'number', step: '0.01', placeholder: '交易後結餘（選填）' },
+      { key: 'note', label: '定存／轉帳備註', type: 'text', placeholder: '選填' }
+    ]
+  };
+}
 let currentPage = 1;
 const PAGE_SIZE = 30;
-let chartYearObj = null, chartTagObj = null;
+let chartYearObj = null, chartTagObj = null, chartMonthObj = null, chartStocksObj = null, chartStockYearObj = null;
+let cashflowViewMode = 'monthly';
+let lastCashflowMonthly = [];
+let lastCashflowYearly = [];
 let lastAISubset = [];
 
 function idbOpen() {
@@ -462,6 +996,8 @@ async function initAuthUI() {
   }
 }
 
+let pendingLegacyV6Pkg = null;
+
 document.getElementById('authSubmitBtn').onclick = async () => {
   const p = document.getElementById('authPass').value;
   const msg = document.getElementById('authMsg');
@@ -485,6 +1021,23 @@ document.getElementById('authSubmitBtn').onclick = async () => {
       authSalt = res.saltBytes;
       enterApp();
     } catch {
+      const legacyUser = prompt('此資料可能是舊版（v6）以「帳號＋密碼」加密的。若您有設定舊帳號，請輸入舊帳號（沒有請按取消）：');
+      if (legacyUser !== null && legacyUser.trim() !== '') {
+        try {
+          const resLegacy = await decryptPayload(existing, legacyUser.trim() + '::' + p);
+          state = resLegacy.data;
+          state.meta = { ...(state.meta || {}), authMode: 'password_only', migratedFromV6User: legacyUser.trim() };
+          authSalt = crypto.getRandomValues(new Uint8Array(16));
+          cryptoKey = await deriveKey(p, authSalt);
+          await persistVault();
+          alert('已成功以舊版帳號＋密碼解密，並自動升級為「只需密碼」加密儲存！');
+          enterApp();
+          return;
+        } catch {
+          msg.textContent = '舊帳號或密碼錯誤，無法解密。';
+          return;
+        }
+      }
       msg.textContent = '密碼錯誤，無法解密。';
     }
   }
@@ -498,12 +1051,27 @@ document.getElementById('importEncLogin').onchange = async e => {
     const pkg = JSON.parse(txt);
     if (pkg.ct && pkg.salt && pkg.iv) {
       await idbSet('vaultPkg', pkg);
-      alert('已載入加密備份檔！請輸入原本的密碼登入。');
+      alert('已載入加密備份檔！請輸入原本的密碼登入（若為舊版帳號密碼加密，輸入密碼後會再詢問舊帳號）。');
       location.reload();
     } else {
-      alert('這不是加密備份檔，請先登入後再從「匯入/匯出」載入一般 JSON。');
+      const rawRecords = Array.isArray(pkg) ? pkg : (Array.isArray(pkg.records) ? pkg.records : null);
+      if (!rawRecords) {
+        alert('JSON 格式不符：請提供加密備份檔（.enc），或包含 records 陣列／紀錄陣列的未加密 JSON 檔。');
+        return;
+      }
+      let idCounter = 1;
+      state = {
+        records: rawRecords.map(r => normalizeImportedRecord(r, idCounter++)),
+        meta: (!Array.isArray(pkg) && pkg && pkg.meta) ? pkg.meta : { source: file.name },
+        geminiKey: ''
+      };
+      cryptoKey = null;
+      authSalt = null;
+      isUnencryptedSession = true;
+      enterApp();
+      alert(`已直接載入未加密資料（共 ${fmtNum(state.records.length)} 筆）！\n提醒：點選右上角「💾 匯出加密備份」時，系統會跳出對話框請您輸入密碼進行加密。`);
     }
-  } catch { alert('檔案格式錯誤。'); }
+  } catch (err) { alert('檔案格式錯誤：' + err.message); }
 };
 
 document.getElementById('btnLock').onclick = () => { location.reload(); };
@@ -511,9 +1079,16 @@ document.getElementById('btnLock').onclick = () => { location.reload(); };
 function enterApp() {
   document.getElementById('authScreen').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
+  const badge = document.getElementById('unencBadge');
+  if (badge) badge.classList.toggle('hidden', !isUnencryptedSession);
   if (state.geminiKey) document.getElementById('geminiKey').value = state.geminiKey;
+  const savedRate = (state.meta && state.meta.usdRate) ? Number(state.meta.usdRate) : 32.5;
+  setUsdRateInputs(savedRate);
+  const savedJpyRate = (state.meta && state.meta.jpyRate) ? Number(state.meta.jpyRate) : 0.215;
+  setJpyRateInput(savedJpyRate);
   populateFilters();
   renderDashboard();
+  renderStocks();
   renderRecords();
 }
 
@@ -522,31 +1097,168 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.onclick = () => {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
-    ['dashboard', 'records', 'ai', 'sync'].forEach(t => {
+    ['dashboard', 'stocks', 'records', 'ai', 'sync'].forEach(t => {
       document.getElementById('tab-' + t).classList.toggle('hidden', btn.dataset.tab !== t);
     });
     if (btn.dataset.tab === 'dashboard') renderDashboard();
+    if (btn.dataset.tab === 'stocks') renderStocks();
   };
 });
 
 // === Filters & Helpers ===
 function fmtNum(n) { return Math.round(n).toLocaleString('zh-TW'); }
 function populateFilters() {
-  const cats = [...new Set(state.records.map(r => r.c).filter(Boolean))].sort();
+  const cats = [...new Set([...BASE_CATEGORIES, ...state.records.map(r => r.c).filter(Boolean)])].sort();
+  const sheets = [...new Set([...ALL_TABS, ...state.records.map(r => r.s).filter(Boolean)])];
   const years = [...new Set(state.records.map(r => r.y).filter(Boolean))].sort((a,b) => b - a);
   const tags = [...new Set(state.records.map(r => r.tag).filter(Boolean))].sort();
 
   const fill = (id, arr, label) => {
     const el = document.getElementById(id);
+    if (!el) return;
     const cur = el.value;
-    el.innerHTML = `<option value="">${label}</option>` + arr.map(x => `<option value="${x}">${x}</option>`).join('');
+    el.innerHTML = `<option value="">${label}</option>` + arr.map(x => `<option value="${escapeHtml(x)}">${escapeHtml(x)}</option>`).join('');
     el.value = cur;
   };
+  fill('dashSheet', sheets, '全部 Tab（來源）');
+  fill('fSheet', sheets, '全部 Tab（來源）');
   fill('dashCat', cats, '全部分類');
   fill('fCat', cats, '全部分類');
   fill('fYear', years, '全部年份');
   fill('fTag', tags, '全部標籤');
+
+  // Populate Dashboard Monthly Year selector
+  const mYrEl = document.getElementById('dashMonthYear');
+  if (mYrEl) {
+    const curMY = mYrEl.value || 'recent12';
+    mYrEl.innerHTML = '<option value="recent12">近 12 個月</option><option value="all">全部月份</option>' +
+      years.map(y => `<option value="${y}">${y} 年（1–12 月）</option>`).join('');
+    if ([...mYrEl.options].some(o => o.value === curMY)) mYrEl.value = curMY;
+  }
+
+  // Populate Stock Year selector
+  const sYrEl = document.getElementById('stockYear');
+  if (sYrEl) {
+    const curSY = sYrEl.value;
+    const stockYears = [...new Set(state.records.filter(r => extractTickerFromRecord(r) && r.y).map(r => r.y))].sort((a,b) => b - a);
+    sYrEl.innerHTML = '<option value="">年份：全部</option>' + stockYears.map(y => `<option value="${y}">${y} 年</option>`).join('');
+    if (curSY && [...sYrEl.options].some(o => o.value === curSY)) sYrEl.value = curSY;
+  }
+
+  // Populate modal Sheet dropdown
+  const mSheetSel = document.getElementById('mSheetSelect');
+  if (mSheetSel) {
+    const curS = mSheetSel.value;
+    mSheetSel.innerHTML = sheets.map(x => `<option value="${escapeHtml(x)}">${escapeHtml(x)}</option>`).join('') + '<option value="__CUSTOM__">＋ 自訂其他來源...</option>';
+    if (curS) mSheetSel.value = curS;
+  }
+  // Populate modal Category dropdown
+  const mCatSel = document.getElementById('mCat');
+  if (mCatSel) {
+    const curC = mCatSel.value;
+    mCatSel.innerHTML = cats.map(x => `<option value="${escapeHtml(x)}">${escapeHtml(x)}</option>`).join('');
+    if (curC && cats.includes(curC)) mCatSel.value = curC;
+  }
   renderTagSuggestions(tags);
+}
+
+function renderDynamicTabFields(tabName, existingExtra, isNewRecord) {
+  const box = document.getElementById('dynamicTabFields');
+  if (!box) return;
+  const schema = getTabSchema(tabName);
+  const ex = existingExtra || {};
+  if (isNewRecord) {
+    const mCat = document.getElementById('mCat');
+    const mCur = document.getElementById('mCur');
+    if (mCat && schema.defaultCat) {
+      ensureCatOption(schema.defaultCat);
+      mCat.value = schema.defaultCat;
+    }
+    if (mCur && schema.defaultCur) mCur.value = schema.defaultCur;
+  }
+  let htmlStr = `<div style="font-size:12px;font-weight:700;color:var(--primary);margin-bottom:8px;">📌 ${escapeHtml(schema.title)}</div>`;
+  schema.fields.forEach(f => {
+    const fid = 'dyn_' + f.key;
+    const val = ex[f.key] !== undefined && ex[f.key] !== null ? ex[f.key] : '';
+    if (f.type === 'checkbox') {
+      const checked = ex[f.key] !== undefined ? !!ex[f.key] : !!f.defaultChecked;
+      htmlStr += `<div class="field" style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+        <input type="checkbox" id="${fid}" ${checked ? 'checked' : ''} style="width:auto;">
+        <label for="${fid}" style="margin:0;font-weight:500;">${escapeHtml(f.label)}</label>
+      </div>`;
+    } else if (f.type === 'select') {
+      htmlStr += `<div class="field" style="margin-bottom:8px;"><label>${escapeHtml(f.label)}</label>
+        <select id="${fid}">${f.options.map(o => `<option value="${escapeHtml(o)}" ${String(val) === o ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}</select></div>`;
+    } else {
+      htmlStr += `<div class="field" style="margin-bottom:8px;"><label>${escapeHtml(f.label)}</label>
+        <input type="${f.type}" ${f.step ? `step="${f.step}"` : ''} id="${fid}" value="${escapeHtml(val)}" placeholder="${escapeHtml(f.placeholder || '')}"></div>`;
+    }
+  });
+  box.innerHTML = htmlStr;
+
+  // Bind smart helpers for 凱基銀 / Fidelity
+  const chkKids = document.getElementById('dyn_isKids');
+  if (chkKids) {
+    chkKids.onchange = () => {
+      if (chkKids.checked) {
+        ensureCatOption('子女');
+        document.getElementById('mCat').value = '子女';
+        if (!document.getElementById('mTag').value || document.getElementById('mTag').value === '其他/未分類') {
+          document.getElementById('mTag').value = '子女';
+        }
+      }
+    };
+  }
+  const inpTicker = document.getElementById('dyn_ticker');
+  const chkAutoStock = document.getElementById('dyn_autoStockCat');
+  const syncTickerCat = () => {
+    if (!inpTicker) return;
+    const tk = inpTicker.value.trim().toUpperCase();
+    if (!tk) return;
+    if (chkKids && chkKids.checked) {
+      document.getElementById('mTag').value = '股票:' + tk;
+      return;
+    }
+    if (!chkAutoStock || chkAutoStock.checked) {
+      const stockCat = '股票:' + tk;
+      ensureCatOption(stockCat);
+      document.getElementById('mCat').value = stockCat;
+      if (!document.getElementById('mTag').value || document.getElementById('mTag').value === '其他/未分類') {
+        document.getElementById('mTag').value = '投資/股票';
+      }
+    }
+  };
+  if (inpTicker) inpTicker.oninput = syncTickerCat;
+  if (chkAutoStock) chkAutoStock.onchange = syncTickerCat;
+}
+
+function ensureCatOption(catName) {
+  const mCat = document.getElementById('mCat');
+  if (!mCat || !catName) return;
+  if (![...mCat.options].some(o => o.value === catName)) {
+    const opt = document.createElement('option');
+    opt.value = catName;
+    opt.textContent = catName;
+    mCat.appendChild(opt);
+  }
+}
+
+function collectDynamicTabFields(tabName) {
+  const schema = getTabSchema(tabName);
+  const extra = {};
+  schema.fields.forEach(f => {
+    const el = document.getElementById('dyn_' + f.key);
+    if (!el) return;
+    if (f.type === 'checkbox') {
+      if (f.key === 'isKids' && el.checked) extra[f.key] = true;
+    } else if (f.type === 'number') {
+      if (el.value !== '') extra[f.key] = parseFloat(el.value);
+    } else {
+      const v = el.value.trim();
+      if (v) extra[f.key] = f.key === 'ticker' ? v.toUpperCase() : v;
+    }
+  });
+  return Object.keys(extra).length > 0 ? extra : undefined;
 }
 
 const DEFAULT_TAG_SUGGESTIONS = [
@@ -585,6 +1297,7 @@ function compareDateDesc(a, b) {
 
 function getFilteredRecords() {
   const q = document.getElementById('fSearch').value.trim().toLowerCase();
+  const sheet = document.getElementById('fSheet') ? document.getElementById('fSheet').value : '';
   const cat = document.getElementById('fCat').value;
   const yr = document.getElementById('fYear').value;
   const tag = document.getElementById('fTag').value;
@@ -592,13 +1305,15 @@ function getFilteredRecords() {
   const sortMode = document.getElementById('fSort') ? document.getElementById('fSort').value : 'date_desc';
 
   const filtered = state.records.filter(r => {
+    if (sheet && r.s !== sheet) return false;
     if (cat && r.c !== cat) return false;
     if (yr && String(r.y) !== yr) return false;
     if (tag && r.tag !== tag) return false;
     if (ar === 'active' && r.ar === 1) return false;
     if (ar === 'archived' && r.ar !== 1) return false;
     if (q) {
-      const hay = `${r.d} ${r.c} ${r.s} ${r.t} ${r.tag}`.toLowerCase();
+      const exTxt = r.extra ? Object.values(r.extra).join(' ') : '';
+      const hay = `${r.d} ${r.c} ${r.s} ${r.t} ${r.tag} ${exTxt}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -613,31 +1328,146 @@ function getFilteredRecords() {
   return filtered;
 }
 
+// === USD Rate Helpers ===
+function getUsdRate() {
+  const el = document.getElementById('dashUsdRate');
+  const v = el ? parseFloat(el.value) : 32.5;
+  return (Number.isFinite(v) && v > 0) ? v : 32.5;
+}
+function setUsdRateInputs(rate) {
+  const r = (Number.isFinite(rate) && rate > 0) ? rate : 32.5;
+  const dEl = document.getElementById('dashUsdRate');
+  const sEl = document.getElementById('stockUsdRate');
+  if (dEl) dEl.value = r;
+  if (sEl) sEl.value = r;
+}
+async function handleUsdRateChange(newVal) {
+  const r = parseFloat(newVal);
+  if (!Number.isFinite(r) || r <= 0) return;
+  setUsdRateInputs(r);
+  state.meta = { ...(state.meta || {}), usdRate: r };
+  await persistVault();
+  renderDashboard();
+  renderStocks();
+}
+document.getElementById('dashUsdRate').onchange = e => handleUsdRateChange(e.target.value);
+document.getElementById('stockUsdRate').onchange = e => handleUsdRateChange(e.target.value);
+
+function getJpyRate() {
+  const el = document.getElementById('dashJpyRate');
+  const v = el ? parseFloat(el.value) : 0.215;
+  return (Number.isFinite(v) && v > 0) ? v : 0.215;
+}
+function setJpyRateInput(rate) {
+  const r = (Number.isFinite(rate) && rate > 0) ? rate : 0.215;
+  const el = document.getElementById('dashJpyRate');
+  if (el) el.value = r;
+}
+document.getElementById('dashJpyRate').onchange = async e => {
+  const r = parseFloat(e.target.value);
+  if (!Number.isFinite(r) || r <= 0) return;
+  setJpyRateInput(r);
+  state.meta = { ...(state.meta || {}), jpyRate: r };
+  await persistVault();
+  renderDashboard();
+};
+
 // === Dashboard ===
-['dashRange', 'dashCat'].forEach(id => document.getElementById(id).onchange = renderDashboard);
+['dashRange', 'dashSheet', 'dashCat', 'dashCurMode', 'dashMonthYear'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.onchange = renderDashboard;
+});
+document.getElementById('btnCashMonthly').onclick = () => {
+  cashflowViewMode = 'monthly';
+  document.getElementById('btnCashMonthly').className = 'btn btn-primary btn-sm';
+  document.getElementById('btnCashYearly').className = 'btn btn-outline btn-sm';
+  renderCashflowTable();
+};
+document.getElementById('btnCashYearly').onclick = () => {
+  cashflowViewMode = 'yearly';
+  document.getElementById('btnCashYearly').className = 'btn btn-primary btn-sm';
+  document.getElementById('btnCashMonthly').className = 'btn btn-outline btn-sm';
+  renderCashflowTable();
+};
+document.getElementById('btnExportCashflowXlsx').onclick = () => {
+  const wb = XLSX.utils.book_new();
+  const wsM = XLSX.utils.json_to_sheet(lastCashflowMonthly.map(x => ({
+    '月份': x.period, '筆數': x.cnt, '總收入(TWD)': Math.round(x.i),
+    '總支出(TWD)': Math.round(x.e), '淨收入/支出(TWD)': Math.round(x.net),
+    '淨儲蓄率(%)': x.rate !== null ? Number(x.rate.toFixed(1)) : ''
+  })));
+  const wsY = XLSX.utils.json_to_sheet(lastCashflowYearly.map(x => ({
+    '年份': x.period, '筆數': x.cnt, '總收入(TWD)': Math.round(x.i),
+    '總支出(TWD)': Math.round(x.e), '淨收入/支出(TWD)': Math.round(x.net),
+    '淨儲蓄率(%)': x.rate !== null ? Number(x.rate.toFixed(1)) : ''
+  })));
+  XLSX.utils.book_append_sheet(wb, wsM, '每月收支淨額');
+  XLSX.utils.book_append_sheet(wb, wsY, '每年收支淨額');
+  XLSX.writeFile(wb, 'Finance_Cashflow_Summary.xlsx');
+};
 function renderDashboard() {
   const range = document.getElementById('dashRange').value;
+  const sheet = document.getElementById('dashSheet') ? document.getElementById('dashSheet').value : '';
   const cat = document.getElementById('dashCat').value;
+  const curMode = document.getElementById('dashCurMode') ? document.getElementById('dashCurMode').value : 'twd_plus_usd';
+  const usdRate = getUsdRate();
+  const jpyRate = getJpyRate();
+  const includeUsd = curMode === 'twd_plus_usd';
+
+  const suffix = includeUsd ? `（含外幣折台）` : '（僅 TWD）';
+  const incL = document.getElementById('kpiIncLabel');
+  const expL = document.getElementById('kpiExpLabel');
+  const netL = document.getElementById('kpiNetLabel');
+  renderAccountsOverview();
+  if (incL) incL.textContent = '期間收入' + suffix;
+  if (expL) expL.textContent = '期間支出' + suffix;
+  if (netL) netL.textContent = '期間淨現金流' + suffix;
+
   const rows = state.records.filter(r => {
     if (range === 'active' && r.ar === 1) return false;
+    if (sheet && r.s !== sheet) return false;
     if (cat && r.c !== cat) return false;
     return true;
   });
 
-  let inc = 0, exp = 0;
+  let inc = 0, exp = 0, usdInc = 0, usdExp = 0, usdNet = 0, usdCnt = 0;
+  let jpyInc = 0, jpyExp = 0, jpyNet = 0, jpyCnt = 0;
   const byYear = {};
+  const byMonth = {};
   const byTag = {};
 
   rows.forEach(r => {
-    if (r.cur !== 'TWD' || r.tr === 1 || typeof r.a !== 'number') return;
-    if (r.a >= 0) inc += r.a; else exp += Math.abs(r.a);
-    if (r.y) {
-      byYear[r.y] = byYear[r.y] || { i: 0, e: 0 };
-      if (r.a >= 0) byYear[r.y].i += r.a; else byYear[r.y].e += Math.abs(r.a);
+    if (r.tr === 1 || typeof r.a !== 'number') return;
+    let amtTwd = null;
+    if (r.cur === 'USD') {
+      usdNet += r.a;
+      if (r.a >= 0) usdInc += r.a; else usdExp += Math.abs(r.a);
+      usdCnt++;
+      if (includeUsd) amtTwd = r.a * usdRate;
+    } else if (r.cur === 'JPY') {
+      jpyNet += r.a;
+      if (r.a >= 0) jpyInc += r.a; else jpyExp += Math.abs(r.a);
+      jpyCnt++;
+      if (includeUsd) amtTwd = r.a * jpyRate;
+    } else if (r.cur === 'TWD') {
+      amtTwd = r.a;
     }
-    if (r.a < 0) {
+    if (amtTwd === null) return;
+    if (amtTwd >= 0) inc += amtTwd; else exp += Math.abs(amtTwd);
+    if (r.y) {
+      byYear[r.y] = byYear[r.y] || { i: 0, e: 0, cnt: 0 };
+      byYear[r.y].cnt++;
+      if (amtTwd >= 0) byYear[r.y].i += amtTwd; else byYear[r.y].e += Math.abs(amtTwd);
+    }
+    if (r.d && /^\d{4}-\d{2}/.test(r.d)) {
+      const ym = r.d.slice(0, 7);
+      byMonth[ym] = byMonth[ym] || { i: 0, e: 0, cnt: 0 };
+      byMonth[ym].cnt++;
+      if (amtTwd >= 0) byMonth[ym].i += amtTwd; else byMonth[ym].e += Math.abs(amtTwd);
+    }
+    if (amtTwd < 0) {
       const tg = r.tag || '其他/未分類';
-      byTag[tg] = (byTag[tg] || 0) + Math.abs(r.a);
+      byTag[tg] = (byTag[tg] || 0) + Math.abs(amtTwd);
     }
   });
 
@@ -648,6 +1478,28 @@ function renderDashboard() {
   const netEl = document.getElementById('kpiNet');
   netEl.textContent = fmtNum(net);
   netEl.className = 'kpi-val ' + (net >= 0 ? 'pos' : 'neg');
+  const usdWrap = document.getElementById('kpiUsdWrap');
+  const usdEl = document.getElementById('kpiUsd');
+  const usdSub = document.getElementById('kpiUsdSub');
+  if (usdWrap && usdEl) {
+    usdWrap.classList.toggle('hidden', usdCnt === 0);
+    usdEl.textContent = usdNet.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' USD';
+    usdEl.className = 'kpi-val ' + (usdNet >= 0 ? 'pos' : 'neg');
+    if (usdSub) {
+      usdSub.textContent = `入 +${usdInc.toLocaleString('en-US', {maximumFractionDigits:2})} / 出 -${usdExp.toLocaleString('en-US', {maximumFractionDigits:2})}`;
+    }
+  }
+  const jpyWrap = document.getElementById('kpiJpyWrap');
+  const jpyEl = document.getElementById('kpiJpy');
+  const jpySub = document.getElementById('kpiJpySub');
+  if (jpyWrap && jpyEl) {
+    jpyWrap.classList.toggle('hidden', jpyCnt === 0);
+    jpyEl.textContent = fmtNum(jpyNet) + ' JPY';
+    jpyEl.className = 'kpi-val ' + (jpyNet >= 0 ? 'pos' : 'neg');
+    if (jpySub) {
+      jpySub.textContent = `入 +${fmtNum(jpyInc)} / 出 -${fmtNum(jpyExp)}`;
+    }
+  }
 
   const ys = Object.keys(byYear).sort();
   if (chartYearObj) chartYearObj.destroy();
@@ -657,7 +1509,8 @@ function renderDashboard() {
       labels: ys,
       datasets: [
         { label: '收入', data: ys.map(y => Math.round(byYear[y].i)), backgroundColor: '#16a34a' },
-        { label: '支出', data: ys.map(y => Math.round(byYear[y].e)), backgroundColor: '#dc2626' }
+        { label: '支出', data: ys.map(y => Math.round(byYear[y].e)), backgroundColor: '#dc2626' },
+        { label: '淨收支', type: 'line', data: ys.map(y => Math.round(byYear[y].i - byYear[y].e)), borderColor: '#2563eb', backgroundColor: '#2563eb', tension: 0.25, borderWidth: 2, pointRadius: 3 }
       ]
     },
     options: { responsive: true, maintainAspectRatio: false }
@@ -673,11 +1526,361 @@ function renderDashboard() {
     },
     options: { responsive: true, maintainAspectRatio: false }
   });
+
+  // Monthly chart & tables
+  const monthSel = document.getElementById('dashMonthYear')?.value || 'recent12';
+  let allMonths = Object.keys(byMonth).sort();
+  let dispMonths = allMonths;
+  if (monthSel === 'recent12') {
+    dispMonths = allMonths.slice(-12);
+  } else if (/^\d{4}$/.test(monthSel)) {
+    dispMonths = [];
+    for (let m = 1; m <= 12; m++) {
+      const ym = `${monthSel}-${String(m).padStart(2, '0')}`;
+      dispMonths.push(ym);
+    }
+  }
+  const mIncData = dispMonths.map(ym => Math.round((byMonth[ym]?.i) || 0));
+  const mExpData = dispMonths.map(ym => Math.round((byMonth[ym]?.e) || 0));
+  const mNetData = dispMonths.map(ym => Math.round(((byMonth[ym]?.i) || 0) - ((byMonth[ym]?.e) || 0)));
+
+  if (chartMonthObj) chartMonthObj.destroy();
+  const mCanvas = document.getElementById('chartMonth');
+  if (mCanvas) {
+    chartMonthObj = new Chart(mCanvas, {
+      type: 'bar',
+      data: {
+        labels: dispMonths,
+        datasets: [
+          { label: '每月收入', data: mIncData, backgroundColor: '#16a34a' },
+          { label: '每月支出', data: mExpData, backgroundColor: '#dc2626' },
+          { label: '每月淨收支', type: 'line', data: mNetData, borderColor: '#2563eb', backgroundColor: '#2563eb', tension: 0.25, borderWidth: 2, pointRadius: 3 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+  }
+
+  lastCashflowMonthly = [...dispMonths].reverse().map(ym => {
+    const obj = byMonth[ym] || { i: 0, e: 0, cnt: 0 };
+    const netVal = obj.i - obj.e;
+    return { period: ym, cnt: obj.cnt, i: obj.i, e: obj.e, net: netVal, rate: obj.i > 0 ? (netVal / obj.i * 100) : null };
+  });
+  lastCashflowYearly = [...ys].reverse().map(y => {
+    const obj = byYear[y] || { i: 0, e: 0, cnt: 0 };
+    const netVal = obj.i - obj.e;
+    return { period: `${y} 年`, cnt: obj.cnt, i: obj.i, e: obj.e, net: netVal, rate: obj.i > 0 ? (netVal / obj.i * 100) : null };
+  });
+  renderCashflowTable();
 }
 
+function renderCashflowTable() {
+  const body = document.getElementById('cashflowTableBody');
+  if (!body) return;
+  const rows = cashflowViewMode === 'yearly' ? lastCashflowYearly : lastCashflowMonthly;
+  if (!rows.length) {
+    body.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:16px;">目前篩選條件下沒有收支資料。</td></tr>';
+    return;
+  }
+  body.innerHTML = rows.map(x => `
+    <tr>
+      <td><strong>${escapeHtml(x.period)}</strong></td>
+      <td>${fmtNum(x.cnt)}</td>
+      <td class="pos">+${fmtNum(x.i)}</td>
+      <td class="neg">-${fmtNum(x.e)}</td>
+      <td class="${x.net < 0 ? 'neg' : 'pos'}" style="font-weight:700;">${x.net >= 0 ? '+' : ''}${fmtNum(x.net)}</td>
+      <td>${x.rate !== null ? x.rate.toFixed(1) + '%' : '-'}</td>
+    </tr>
+  `).join('');
+}
+
+
+// === Stocks P&L Summary Tab ===
+['stockSearch', 'stockScope', 'stockCur', 'stockRange', 'stockYear', 'stockSort'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.oninput = renderStocks;
+});
+
+function extractTickerFromRecord(r) {
+  if (r.extra && r.extra.ticker) return String(r.extra.ticker).trim().toUpperCase();
+  if (r.c && String(r.c).startsWith('股票:')) return String(r.c).slice(3).trim().toUpperCase();
+  if (r.tag && String(r.tag).startsWith('股票:')) return String(r.tag).slice(3).trim().toUpperCase();
+  return '';
+}
+
+function getStockYearlyAggregates() {
+  const q = (document.getElementById('stockSearch')?.value || '').trim().toUpperCase();
+  const scope = document.getElementById('stockScope')?.value || 'all';
+  const curFilter = document.getElementById('stockCur')?.value || 'all';
+  const range = document.getElementById('stockRange')?.value || 'all';
+  const usdRate = getUsdRate();
+
+  const yMap = new Map();
+  state.records.forEach(r => {
+    if (range === 'active' && r.ar === 1) return;
+    const tk = extractTickerFromRecord(r);
+    if (!tk) return;
+    const isKids = (r.c === '子女') || !!(r.extra && r.extra.isKids);
+    if (scope === 'self' && isKids) return;
+    if (scope === 'kids' && !isKids) return;
+    const cur = r.cur || 'TWD';
+    if (curFilter !== 'all' && cur !== curFilter) return;
+    if (q && !tk.includes(q)) return;
+    if (!r.y) return;
+
+    const yr = Number(r.y);
+    const mult = cur === 'USD' ? usdRate : 1;
+    if (!yMap.has(yr)) {
+      yMap.set(yr, { year: yr, count: 0, outflowTwd: 0, inflowTwd: 0, cashNetTwd: 0, pnlTwd: 0, divTwd: 0 });
+    }
+    const item = yMap.get(yr);
+    item.count++;
+    if (typeof r.a === 'number' && !Number.isNaN(r.a) && r.tr !== 1) {
+      const twdVal = r.a * mult;
+      item.cashNetTwd += twdVal;
+      if (twdVal < 0) item.outflowTwd += Math.abs(twdVal);
+      else item.inflowTwd += twdVal;
+    }
+    if (r.extra) {
+      const pnlVal = Number(r.extra.pnl);
+      if (Number.isFinite(pnlVal)) item.pnlTwd += pnlVal * mult;
+      const divVal = Number(r.extra.div);
+      if (Number.isFinite(divVal)) item.divTwd += divVal * mult;
+    }
+  });
+  return [...yMap.values()]
+    .map(x => ({ ...x, totalReturnTwd: x.pnlTwd + x.divTwd }))
+    .sort((a, b) => a.year - b.year);
+}
+
+function getStockAggregates() {
+  const q = (document.getElementById('stockSearch')?.value || '').trim().toUpperCase();
+  const scope = document.getElementById('stockScope')?.value || 'all';
+  const curFilter = document.getElementById('stockCur')?.value || 'all';
+  const range = document.getElementById('stockRange')?.value || 'all';
+  const yrFilter = document.getElementById('stockYear')?.value || '';
+  const sortMode = document.getElementById('stockSort')?.value || 'pnl_desc';
+  const usdRate = getUsdRate();
+
+  const map = new Map();
+  state.records.forEach(r => {
+    if (range === 'active' && r.ar === 1) return;
+    if (yrFilter && String(r.y) !== yrFilter) return;
+    const tk = extractTickerFromRecord(r);
+    if (!tk) return;
+    const isKids = (r.c === '子女') || !!(r.extra && r.extra.isKids);
+    if (scope === 'self' && isKids) return;
+    if (scope === 'kids' && !isKids) return;
+    const cur = r.cur || 'TWD';
+    if (curFilter !== 'all' && cur !== curFilter) return;
+    if (q && !tk.includes(q)) return;
+
+    const key = `${tk}||${cur}`;
+    if (!map.has(key)) {
+      map.set(key, {
+        ticker: tk, cur, count: 0,
+        outflow: 0, inflow: 0, cashNet: 0,
+        pnl: 0, div: 0, hasKids: false
+      });
+    }
+    const item = map.get(key);
+    item.count++;
+    if (isKids) item.hasKids = true;
+    if (typeof r.a === 'number' && !Number.isNaN(r.a) && r.tr !== 1) {
+      item.cashNet += r.a;
+      if (r.a < 0) item.outflow += Math.abs(r.a);
+      else item.inflow += r.a;
+    }
+    if (r.extra) {
+      const pnlVal = Number(r.extra.pnl);
+      if (Number.isFinite(pnlVal)) item.pnl += pnlVal;
+      const divVal = Number(r.extra.div);
+      if (Number.isFinite(divVal)) item.div += divVal;
+    }
+  });
+
+  const list = [...map.values()].map(x => {
+    const mult = x.cur === 'USD' ? usdRate : 1;
+    return {
+      ...x,
+      twdNet: x.cashNet * mult,
+      twdPnl: x.pnl * mult,
+      twdDiv: x.div * mult,
+      twdRealizedTotal: (x.pnl + x.div) * mult
+    };
+  });
+
+  list.sort((a, b) => {
+    if (sortMode === 'div_desc') return b.twdDiv - a.twdDiv;
+    if (sortMode === 'twd_net_desc') return b.twdNet - a.twdNet;
+    if (sortMode === 'count_desc') return b.count - a.count;
+    if (sortMode === 'ticker_asc') return a.ticker.localeCompare(b.ticker);
+    if (b.twdPnl !== a.twdPnl) return b.twdPnl - a.twdPnl;
+    return b.twdDiv - a.twdDiv;
+  });
+  return list;
+}
+
+function fmtMoneyByCur(val, cur) {
+  if (cur === 'USD') return val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return Math.round(val).toLocaleString('zh-TW');
+}
+
+function renderStocks() {
+  const list = getStockAggregates();
+  let sumPnlTwd = 0, sumDivTwd = 0, sumTwdNet = 0, sumUsdNet = 0;
+  list.forEach(x => {
+    sumPnlTwd += x.twdPnl;
+    sumDivTwd += x.twdDiv;
+    if (x.cur === 'TWD') sumTwdNet += x.cashNet;
+    else if (x.cur === 'USD') sumUsdNet += x.cashNet;
+  });
+
+  document.getElementById('stkKpiTickers').textContent = fmtNum(list.length);
+  const pnlEl = document.getElementById('stkKpiPnl');
+  pnlEl.textContent = fmtNum(sumPnlTwd);
+  pnlEl.className = 'kpi-val ' + (sumPnlTwd >= 0 ? 'pos' : 'neg');
+  document.getElementById('stkKpiDiv').textContent = fmtNum(sumDivTwd);
+  const twdEl = document.getElementById('stkKpiTwdNet');
+  twdEl.textContent = fmtNum(sumTwdNet);
+  twdEl.className = 'kpi-val ' + (sumTwdNet >= 0 ? 'pos' : 'neg');
+  const usdEl = document.getElementById('stkKpiUsdNet');
+  usdEl.textContent = sumUsdNet.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' USD';
+  usdEl.className = 'kpi-val ' + (sumUsdNet >= 0 ? 'pos' : 'neg');
+
+  const hint = document.getElementById('stockTableHint');
+  if (hint) hint.textContent = `共 ${list.length} 檔（目前匯率 1 USD = ${getUsdRate()} TWD）`;
+
+  const body = document.getElementById('stocksBody');
+  if (!list.length) {
+    body.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:20px;">目前篩選條件下沒有符合的股票紀錄。</td></tr>';
+  } else {
+    body.innerHTML = list.map(x => `
+      <tr>
+        <td><strong>${escapeHtml(x.ticker)}</strong>${x.hasKids ? ' <span class="badge badge-ar">含子女</span>' : ''}</td>
+        <td>${escapeHtml(x.cur)}</td>
+        <td>${x.count}</td>
+        <td class="neg">-${fmtMoneyByCur(x.outflow, x.cur)}</td>
+        <td class="pos">+${fmtMoneyByCur(x.inflow, x.cur)}</td>
+        <td class="${x.pnl < 0 ? 'neg' : 'pos'}" style="font-weight:600;">${x.pnl !== 0 ? fmtMoneyByCur(x.pnl, x.cur) : '-'}</td>
+        <td class="pos">${x.div !== 0 ? fmtMoneyByCur(x.div, x.cur) : '-'}</td>
+        <td class="${x.cashNet < 0 ? 'neg' : 'pos'}" style="font-weight:600;">${fmtMoneyByCur(x.cashNet, x.cur)}</td>
+        <td class="${x.twdNet < 0 ? 'neg' : 'pos'}">${fmtNum(x.twdNet)}</td>
+        <td><button class="btn btn-outline btn-sm" onclick="jumpToTicker('${escapeHtml(x.ticker)}')">看明細</button></td>
+      </tr>
+    `).join('');
+  }
+
+  // Bar Chart: Top 12 by absolute (已實現損益 + 配息), fallback to cashNet if all zero
+  const hasRealized = list.some(x => x.twdRealizedTotal !== 0);
+  const top12 = [...list]
+    .sort((a, b) => Math.abs(hasRealized ? b.twdRealizedTotal : b.twdNet) - Math.abs(hasRealized ? a.twdRealizedTotal : a.twdNet))
+    .slice(0, 12);
+  if (chartStocksObj) chartStocksObj.destroy();
+  const canvas = document.getElementById('chartStocks');
+  if (canvas) {
+    chartStocksObj = new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: top12.map(x => `${x.ticker} (${x.cur})`),
+        datasets: [
+          { label: '已實現損益 (TWD)', data: top12.map(x => Math.round(x.twdPnl)), backgroundColor: '#2563eb' },
+          { label: '累積配息 (TWD)', data: top12.map(x => Math.round(x.twdDiv)), backgroundColor: '#16a34a' }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+  }
+
+  // Yearly Stock Returns Chart & Table
+  const yearlyList = getStockYearlyAggregates();
+  const yHint = document.getElementById('stockYearHint');
+  if (yHint) yHint.textContent = `涵蓋 ${yearlyList.length} 個年度（匯率 1 USD = ${getUsdRate()} TWD）`;
+  const yCanvas = document.getElementById('chartStockYear');
+  if (chartStockYearObj) chartStockYearObj.destroy();
+  if (yCanvas) {
+    chartStockYearObj = new Chart(yCanvas, {
+      type: 'bar',
+      data: {
+        labels: yearlyList.map(x => `${x.year}`),
+        datasets: [
+          { label: '已實現損益 (TWD)', data: yearlyList.map(x => Math.round(x.pnlTwd)), backgroundColor: '#2563eb' },
+          { label: '累積配息 (TWD)', data: yearlyList.map(x => Math.round(x.divTwd)), backgroundColor: '#16a34a' },
+          { label: '年度總收益 (損益＋配息)', type: 'line', data: yearlyList.map(x => Math.round(x.totalReturnTwd)), borderColor: '#d97706', backgroundColor: '#d97706', tension: 0.25, borderWidth: 2, pointRadius: 3 }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+  }
+  const yBody = document.getElementById('stockYearBody');
+  if (yBody) {
+    const revYears = [...yearlyList].reverse();
+    if (!revYears.length) {
+      yBody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:16px;">目前篩選條件下沒有年度股票資料。</td></tr>';
+    } else {
+      yBody.innerHTML = revYears.map(x => `
+        <tr>
+          <td><strong>${x.year} 年</strong></td>
+          <td>${fmtNum(x.count)}</td>
+          <td class="neg">-${fmtNum(x.outflowTwd)}</td>
+          <td class="pos">+${fmtNum(x.inflowTwd)}</td>
+          <td class="${x.pnlTwd < 0 ? 'neg' : 'pos'}" style="font-weight:600;">${x.pnlTwd !== 0 ? fmtNum(x.pnlTwd) : '-'}</td>
+          <td class="pos">${x.divTwd !== 0 ? fmtNum(x.divTwd) : '-'}</td>
+          <td class="${x.totalReturnTwd < 0 ? 'neg' : 'pos'}" style="font-weight:700;">${x.totalReturnTwd >= 0 ? '+' : ''}${fmtNum(x.totalReturnTwd)}</td>
+          <td class="${x.cashNetTwd < 0 ? 'neg' : 'pos'}">${fmtNum(x.cashNetTwd)}</td>
+          <td><button class="btn btn-outline btn-sm" onclick="filterStockByYear('${x.year}')">篩選此年</button></td>
+        </tr>
+      `).join('');
+    }
+  }
+}
+
+window.filterStockByYear = (yr) => {
+  const el = document.getElementById('stockYear');
+  if (el) {
+    el.value = el.value === String(yr) ? '' : String(yr);
+    renderStocks();
+  }
+};
+
+window.jumpToTicker = (tk) => {
+  const sy = document.getElementById('stockYear')?.value || '';
+  document.getElementById('fSearch').value = tk;
+  document.getElementById('fSheet').value = '';
+  document.getElementById('fCat').value = '';
+  document.getElementById('fYear').value = sy;
+  document.getElementById('fTag').value = '';
+  document.getElementById('fArchive').value = 'all';
+  currentPage = 1;
+  renderRecords();
+  document.querySelector('.tab-btn[data-tab="records"]').click();
+};
+
+document.getElementById('btnExportStocksXlsx').onclick = () => {
+  const list = getStockAggregates();
+  const yearly = getStockYearlyAggregates();
+  const wb = XLSX.utils.book_new();
+  const data = list.map(x => ({
+    '股票代號': x.ticker, '幣別': x.cur, '交易筆數': x.count,
+    '總投入(流出)': -x.outflow, '總收回(流入)': x.inflow,
+    '已實現損益': x.pnl, '累積配息': x.div,
+    '現金流淨額': x.cashNet, '折合台幣淨額': Math.round(x.twdNet)
+  }));
+  const yData = yearly.map(x => ({
+    '年份': x.year, '交易筆數': x.count,
+    '總投入(折台)': -Math.round(x.outflowTwd), '總收回(折台)': Math.round(x.inflowTwd),
+    '已實現損益(折台)': Math.round(x.pnlTwd), '累積配息(折台)': Math.round(x.divTwd),
+    '年度總收益(損益+配息)': Math.round(x.totalReturnTwd), '現金流淨額(折台)': Math.round(x.cashNetTwd)
+  }));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), '股票損益總表');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(yData), '年度股票收益');
+  XLSX.writeFile(wb, 'Finance_Stocks_Summary.xlsx');
+};
+
 // === Records Table & CRUD ===
-['fSearch', 'fCat', 'fYear', 'fTag', 'fArchive', 'fSort'].forEach(id => {
-  document.getElementById(id).oninput = () => { currentPage = 1; renderRecords(); };
+['fSearch', 'fSheet', 'fCat', 'fYear', 'fTag', 'fArchive', 'fSort'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.oninput = () => { currentPage = 1; renderRecords(); };
 });
 document.getElementById('btnPrev').onclick = () => { if (currentPage > 1) { currentPage--; renderRecords(); } };
 document.getElementById('btnNext').onclick = () => { currentPage++; renderRecords(); };
@@ -689,17 +1892,33 @@ function renderRecords() {
   const start = (currentPage - 1) * PAGE_SIZE;
   const slice = list.slice(start, start + PAGE_SIZE);
 
-  let sumTwd = 0;
-  list.forEach(r => { if (r.cur === 'TWD' && typeof r.a === 'number') sumTwd += r.a; });
-  document.getElementById('filterSummary').textContent = `符合條件：${fmtNum(list.length)} 筆｜金額淨合計（TWD）：${fmtNum(sumTwd)}`;
+  let sumTwd = 0, sumUsd = 0, usdCnt = 0, sumJpy = 0, jpyCnt = 0;
+  list.forEach(r => {
+    if (typeof r.a !== 'number') return;
+    if (r.cur === 'TWD') sumTwd += r.a;
+    else if (r.cur === 'USD') { sumUsd += r.a; usdCnt++; }
+    else if (r.cur === 'JPY') { sumJpy += r.a; jpyCnt++; }
+  });
+  const usdPart = usdCnt > 0 ? `｜USD 淨合計：${sumUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '';
+  const jpyPart = jpyCnt > 0 ? `｜JPY 淨合計：${fmtNum(sumJpy)}` : '';
+  document.getElementById('filterSummary').textContent = `符合條件：${fmtNum(list.length)} 筆｜TWD 淨合計：${fmtNum(sumTwd)}${usdPart}${jpyPart}`;
   document.getElementById('pageInfo').textContent = `第 ${currentPage} / ${totalPages} 頁`;
+
+  const fmtExtra = (ex) => {
+    if (!ex || typeof ex !== 'object') return '';
+    const labels = { ticker: '代號', price: '價位', qty: '數量', div: '配息', pnl: '損益', acctType: '帳戶', submitDate: '送件', insurer: '來源', payMethod: '付款', statementMonth: '帳單月', cardLast4: '尾碼', fxRate: '匯率', twdAmt: '台幣', bal: '結餘' };
+    const parts = Object.entries(ex)
+      .filter(([k, v]) => k !== 'isKids' && v !== '' && v !== null && v !== undefined)
+      .map(([k, v]) => `${labels[k] || k}:${v}`);
+    return parts.length ? `<div style="font-size:11px;color:var(--muted);margin-top:2px;">${escapeHtml(parts.join(' · '))}</div>` : '';
+  };
 
   const body = document.getElementById('recordsBody');
   body.innerHTML = slice.map(r => `
     <tr>
       <td style="white-space:nowrap;">${r.d || '-'}</td>
-      <td><strong>${r.c}</strong><br><span style="color:var(--muted);font-size:11px;">${r.s}</span></td>
-      <td>${escapeHtml(r.t)}</td>
+      <td><strong>${escapeHtml(r.c)}</strong><br><span style="color:var(--muted);font-size:11px;">${escapeHtml(r.s)}</span></td>
+      <td>${escapeHtml(r.t)}${fmtExtra(r.extra)}</td>
       <td class="${(r.a||0) < 0 ? 'neg' : 'pos'}" style="white-space:nowrap;font-weight:600;">${r.a != null ? fmtNum(r.a) : '-'} <small>${r.cur}</small></td>
       <td><span class="badge">${r.tag || '其他'}</span>${r.ar ? ' <span class="badge badge-ar">歸檔</span>' : ''}${r.tr ? ' <span class="badge badge-tr">內轉</span>' : ''}</td>
       <td style="white-space:nowrap;">
@@ -711,123 +1930,336 @@ function renderRecords() {
 }
 function escapeHtml(s) { return String(s||'').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
 
-window.selectPresetSheet = (s) => {
-  const el = document.getElementById('mSheet');
-  if (el) el.value = s;
-};
 document.getElementById('btnToggleSign').onclick = () => {
   const el = document.getElementById('mAmount');
   if (!el || el.value === '') return;
   const n = parseFloat(el.value);
   if (!Number.isNaN(n)) el.value = String(-n);
 };
+
+document.getElementById('mSheetSelect').onchange = () => {
+  const sel = document.getElementById('mSheetSelect').value;
+  const customInput = document.getElementById('mSheetCustom');
+  const isCustom = sel === '__CUSTOM__';
+  customInput.classList.toggle('hidden', !isCustom);
+  const tabName = isCustom ? customInput.value.trim() : sel;
+  const isNew = !document.getElementById('editId').value;
+  renderDynamicTabFields(tabName, {}, isNew);
+};
+
 function triggerAddModal() {
+  populateFilters();
   document.getElementById('modalTitle').textContent = '新增紀錄';
   document.getElementById('editId').value = '';
   document.getElementById('mDate').value = new Date().toISOString().slice(0,10);
-  document.getElementById('mSheet').value = '信用卡及現金消費';
+  const activeTabFilter = document.getElementById('fSheet') ? document.getElementById('fSheet').value : '';
+  const defaultSheet = activeTabFilter || '信用卡及現金消費';
+  const sel = document.getElementById('mSheetSelect');
+  sel.value = [...sel.options].some(o => o.value === defaultSheet) ? defaultSheet : '信用卡及現金消費';
+  document.getElementById('mSheetCustom').classList.add('hidden');
+  document.getElementById('mSheetCustom').value = '';
   document.getElementById('mDesc').value = '';
   document.getElementById('mAmount').value = '';
   document.getElementById('mTag').value = '其他/未分類';
   document.getElementById('mTransfer').checked = false;
-  renderTagSuggestions([...new Set(state.records.map(r => r.tag).filter(Boolean))].sort());
+  renderDynamicTabFields(sel.value, {}, true);
   document.getElementById('recordModal').classList.remove('hidden');
 }
 document.getElementById('btnAddRecord').onclick = triggerAddModal;
 document.getElementById('btnFabAdd').onclick = triggerAddModal;
+
 window.openEdit = (id) => {
   const r = state.records.find(x => x.id === id);
   if (!r) return;
+  populateFilters();
   document.getElementById('modalTitle').textContent = '修改紀錄';
   document.getElementById('editId').value = id;
   document.getElementById('mDate').value = r.d || '';
+  const sel = document.getElementById('mSheetSelect');
+  const customInput = document.getElementById('mSheetCustom');
+  if ([...sel.options].some(o => o.value === r.s)) {
+    sel.value = r.s;
+    customInput.classList.add('hidden');
+  } else {
+    sel.value = '__CUSTOM__';
+    customInput.value = r.s || '';
+    customInput.classList.remove('hidden');
+  }
+  ensureCatOption(r.c || '日常消費');
   document.getElementById('mCat').value = r.c || '日常消費';
-  document.getElementById('mSheet').value = r.s || '';
   document.getElementById('mDesc').value = r.t || '';
   document.getElementById('mAmount').value = r.a != null ? r.a : '';
+  document.getElementById('mCur').value = r.cur || 'TWD';
   document.getElementById('mTag').value = r.tag || '';
   document.getElementById('mTransfer').checked = r.tr === 1;
-  renderTagSuggestions([...new Set(state.records.map(x => x.tag).filter(Boolean))].sort());
+  const ex = { ...(r.extra || {}) };
+  if (r.c === '子女') ex.isKids = true;
+  renderDynamicTabFields(r.s || '', ex, false);
   document.getElementById('recordModal').classList.remove('hidden');
 };
 window.delRecord = async (id) => {
   if (!confirm('確定刪除此筆紀錄？')) return;
   state.records = state.records.filter(x => x.id !== id);
   await persistVault();
-  renderRecords(); renderDashboard();
+  renderRecords(); renderDashboard(); renderStocks();
 };
 document.getElementById('btnCancelModal').onclick = () => document.getElementById('recordModal').classList.add('hidden');
 document.getElementById('btnSaveModal').onclick = async () => {
   const idVal = document.getElementById('editId').value;
   const d = document.getElementById('mDate').value;
   const y = d ? parseInt(d.slice(0,4)) : null;
+  const selSheet = document.getElementById('mSheetSelect').value;
+  const s = (selSheet === '__CUSTOM__' ? document.getElementById('mSheetCustom').value.trim() : selSheet) || '手動新增';
+  const extra = collectDynamicTabFields(s);
   const rec = {
     id: idVal ? parseInt(idVal) : (Math.max(0, ...state.records.map(x => x.id)) + 1),
     d, y,
     c: document.getElementById('mCat').value,
-    s: document.getElementById('mSheet').value.trim() || '手動新增',
+    s,
     t: document.getElementById('mDesc').value.trim(),
     a: document.getElementById('mAmount').value === '' ? null : parseFloat(document.getElementById('mAmount').value),
-    cur: 'TWD',
+    cur: document.getElementById('mCur').value || 'TWD',
     tag: document.getElementById('mTag').value.trim() || '其他/未分類',
     tr: document.getElementById('mTransfer').checked ? 1 : 0,
     ar: (y && y < 2023) ? 1 : 0
   };
+  if (extra) rec.extra = extra;
   if (idVal) {
     const idx = state.records.findIndex(x => x.id === rec.id);
-    if (idx >= 0) state.records[idx] = { ...state.records[idx], ...rec };
+    if (idx >= 0) state.records[idx] = { ...state.records[idx], ...rec, extra };
   } else {
     state.records.unshift(rec);
   }
   await persistVault();
   document.getElementById('recordModal').classList.add('hidden');
-  populateFilters(); renderRecords(); renderDashboard();
+  populateFilters(); renderRecords(); renderDashboard(); renderStocks(); renderStocks();
 };
 
-// === AI Search & Gemini Integration ===
+// === AI Search & Gemini Integration (Natural Language + Date Parser) ===
 window.quickAI = (q) => {
   document.getElementById('aiQuery').value = q;
   runLocalAISearch();
 };
 document.getElementById('btnLocalAISearch').onclick = runLocalAISearch;
+document.getElementById('aiQuery').addEventListener('keydown', e => {
+  if (e.key === 'Enter') runLocalAISearch();
+});
+
+function parseZhMonth(str) {
+  const map = { '一':1, '二':2, '三':3, '四':4, '五':5, '六':6, '七':7, '八':8, '九':9, '十':10, '十一':11, '十二':12, '正':1, '臘':12 };
+  if (map[str]) return map[str];
+  const n = parseInt(str, 10);
+  return (n >= 1 && n <= 12) ? n : null;
+}
+
+function parseNaturalLanguageQuery(raw) {
+  const now = new Date();
+  const curYear = now.getFullYear();
+  let rest = String(raw || '').trim();
+  let year = null;
+  let month = null;
+  let dateLabel = '';
+
+  // 1. YYYY-MM or YYYY/MM
+  let m = rest.match(/(20\d{2})[-\/](\d{1,2})/);
+  if (m) {
+    year = parseInt(m[1], 10);
+    month = parseInt(m[2], 10);
+  }
+  rest = rest.replace(/(20\d{2})[-\/](\d{1,2})/g, ' ');
+
+  // 2. YYYY年(一~十二 / 1~12)月
+  if (!year) {
+    m = rest.match(/(20\d{2})\s*年\s*(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月/);
+    if (m) {
+      year = parseInt(m[1], 10);
+      month = parseZhMonth(m[2]);
+    }
+  }
+  rest = rest.replace(/(20\d{2})\s*年\s*(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月/g, ' ');
+
+  // 3. 今年 / 去年 / 前年 (+ optional month)
+  if (!year) {
+    m = rest.match(/(今年|去年|前年)(?:\s*(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月)?/);
+    if (m) {
+      year = m[1] === '今年' ? curYear : (m[1] === '去年' ? curYear - 1 : curYear - 2);
+      if (m[2]) month = parseZhMonth(m[2]);
+    }
+  }
+  rest = rest.replace(/(今年|去年|前年)(?:\s*(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月)?/g, ' ');
+
+  // 4. Standalone YYYY年 or YYYY
+  if (!year) {
+    m = rest.match(/(20\d{2})\s*年?/);
+    if (m) year = parseInt(m[1], 10);
+  }
+  rest = rest.replace(/(20\d{2})\s*年?/g, ' ');
+
+  // 5. Standalone month (e.g. 五月 / 5月)
+  if (!month) {
+    m = rest.match(/(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月/);
+    if (m) month = parseZhMonth(m[1]);
+  }
+  rest = rest.replace(/(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月/g, ' ');
+
+  let datePrefix = '';
+  let monthOnly = '';
+  if (year && month) {
+    datePrefix = `${year}-${String(month).padStart(2, '0')}`;
+    dateLabel = `${year} 年 ${month} 月 (${datePrefix})`;
+  } else if (year) {
+    datePrefix = `${year}`;
+    dateLabel = `${year} 年`;
+  } else if (month) {
+    monthOnly = `-${String(month).padStart(2, '0')}-`;
+    dateLabel = `歷年 ${month} 月`;
+  }
+
+  // Strip common analytical / question stopwords & punctuation
+  let cleaned = rest
+    .replace(/[。，、？！?!,.;；:：「」『』（）()\[\]"']/g, ' ')
+    .replace(/為什麼|為何|分析|幫我|請問|想知道|告訴我|查一下|統計|整理|列出|計算|看看|大於|小於|高於|低於|超過|比較|原因|狀況|情形|趨勢|明細|總額|合計|總共|多少錢|多少|哪些|哪裡|什麼|怎麼|會這樣|花最多|花費最多|最多|最少|最貴|最高|最大|前幾大|排行|排行榜|排名|花在哪|花在|主要|項目|支出|收入|花費|開銷|消費|淨額|淨收支|結餘|的|了|嗎|呢|是|有|跟|和|與|在|中|裡/g, ' ')
+    .trim();
+
+  const kws = cleaned.toLowerCase().split(/\s+/).filter(k => k.length > 0);
+  return { raw, year, month, datePrefix, monthOnly, dateLabel, kws, fellBackToPeriod: false };
+}
+
+function getAIAnalysisRecords(parsed) {
+  const byDate = state.records.filter(r => {
+    if (parsed.datePrefix) {
+      return !!(r.d && String(r.d).startsWith(parsed.datePrefix));
+    } else if (parsed.monthOnly) {
+      return !!(r.d && String(r.d).includes(parsed.monthOnly));
+    }
+    return true;
+  });
+
+  if (parsed.kws.length > 0) {
+    const byKw = byDate.filter(r => {
+      const exTxt = r.extra ? Object.values(r.extra).join(' ') : '';
+      const text = `${r.d} ${r.c} ${r.s} ${r.t} ${r.tag} ${exTxt}`.toLowerCase();
+      return parsed.kws.some(k => text.includes(k));
+    });
+    // Fallback: if a specific date period was detected but extra words yielded 0 hits, show the whole period
+    if (byKw.length === 0 && (parsed.datePrefix || parsed.monthOnly)) {
+      parsed.fellBackToPeriod = true;
+      return byDate.sort(compareDateDesc);
+    }
+    return byKw.sort(compareDateDesc);
+  }
+  return byDate.sort(compareDateDesc);
+}
+
+let lastAIContext = null;
 
 function runLocalAISearch() {
   const raw = document.getElementById('aiQuery').value.trim();
   const out = document.getElementById('aiResult');
   if (!raw) return;
-  const kws = raw.toLowerCase().split(/\s+/).filter(Boolean);
-  lastAISubset = state.records.filter(r => {
-    const text = `${r.d} ${r.c} ${r.s} ${r.t} ${r.tag}`.toLowerCase();
-    return kws.some(k => text.includes(k));
-  }).sort(compareDateDesc);
-  let totalNeg = 0, totalPos = 0;
+
+  const parsed = parseNaturalLanguageQuery(raw);
+  lastAISubset = getAIAnalysisRecords(parsed);
+  lastAIContext = parsed;
+
+  const usdRate = getUsdRate();
+  const jpyRate = getJpyRate();
+  let realInc = 0, realExp = 0, usdNeg = 0, usdPos = 0, usdCnt = 0;
+  let jpyNeg = 0, jpyPos = 0, jpyCnt = 0;
+  let trCount = 0, trSum = 0;
   const byYr = {};
+  const byTagExp = {};
+  const expItems = [];
+  const incItems = [];
+
   lastAISubset.forEach(r => {
-    if (typeof r.a !== 'number' || r.cur !== 'TWD') return;
-    if (r.a < 0) totalNeg += Math.abs(r.a); else totalPos += r.a;
+    if (typeof r.a !== 'number') return;
+    if (r.tr === 1) {
+      trCount++;
+      if (r.cur === 'TWD') trSum += r.a;
+      return;
+    }
+    let twd = null;
+    if (r.cur === 'USD') {
+      usdCnt++;
+      if (r.a < 0) usdNeg += Math.abs(r.a); else usdPos += r.a;
+      twd = r.a * usdRate;
+    } else if (r.cur === 'JPY') {
+      jpyCnt++;
+      if (r.a < 0) jpyNeg += Math.abs(r.a); else jpyPos += r.a;
+      twd = r.a * jpyRate;
+    } else if (r.cur === 'TWD') {
+      twd = r.a;
+    }
+    if (twd === null) return;
     const y = r.y || '未知年份';
-    byYr[y] = (byYr[y] || 0) + r.a;
+    byYr[y] = (byYr[y] || 0) + twd;
+    if (twd < 0) {
+      realExp += Math.abs(twd);
+      const tg = r.tag || '其他/未分類';
+      byTagExp[tg] = (byTagExp[tg] || 0) + Math.abs(twd);
+      expItems.push({ r, twd });
+    } else if (twd > 0) {
+      realInc += twd;
+      incItems.push({ r, twd });
+    }
   });
+
+  expItems.sort((a, b) => a.twd - b.twd);
+  incItems.sort((a, b) => b.twd - a.twd);
+
+  const netTwd = realInc - realExp;
+  const topExpLines = expItems.slice(0, 10).map((x, idx) =>
+    `  ${idx+1}. ${x.r.d} | ${x.r.s} | ${x.r.t} | ${fmtNum(x.r.a)} ${x.r.cur}${x.r.cur === 'USD' ? ` (≈${fmtNum(x.twd)} TWD)` : ''}`
+  );
+  const topIncLines = incItems.slice(0, 6).map((x, idx) =>
+    `  ${idx+1}. ${x.r.d} | ${x.r.s} | ${x.r.t} | +${fmtNum(x.r.a)} ${x.r.cur}${x.r.cur === 'USD' ? ` (≈+${fmtNum(x.twd)} TWD)` : ''}`
+  );
+  const topTags = Object.entries(byTagExp).sort((a, b) => b[1] - a[1]).slice(0, 6)
+    .map(([tg, v]) => `  - ${tg}：${fmtNum(v)} 元`);
+
+  const fxLines = [
+    ...(usdCnt > 0 ? [`💵 美金收支（非內轉）：入 +${usdPos.toLocaleString('en-US', {maximumFractionDigits:2})} / 出 -${usdNeg.toLocaleString('en-US', {maximumFractionDigits:2})} USD`] : []),
+    ...(jpyCnt > 0 ? [`💴 日圓收支（非內轉）：入 +${fmtNum(jpyPos)} / 出 -${fmtNum(jpyNeg)} JPY`] : [])
+  ];
+
   const lines = [
-    `🔍 搜尋關鍵字：${raw}（涵蓋全部年份與歸檔舊資料）`,
-    `📊 找到筆數：${lastAISubset.length} 筆`,
-    `💸 支出合計（TWD）：${fmtNum(totalNeg)} 元`,
-    `💰 收入/退費合計（TWD）：${fmtNum(totalPos)} 元`,
-    `\n📅 各年份小計（TWD）：`,
-    ...Object.keys(byYr).sort((a, b) => b.localeCompare(a)).map(y => `  - ${y} 年：${fmtNum(byYr[y])} 元`),
-    `\n📋 前 30 筆明細預覽：`,
-    ...lastAISubset.slice(0, 30).map(r => `  ${r.d || '-'} | ${r.s} | ${r.t} | ${r.a != null ? fmtNum(r.a) : '-'} ${r.cur}`)
+    `🔍 原始問題：${raw}`,
+    `🧠 自動辨識條件：期間＝${parsed.dateLabel || '全部年份'}｜關鍵字＝${parsed.fellBackToPeriod ? `「${parsed.kws.join(', ')}」無精準相符，已自動改為該期間全覽` : (parsed.kws.length ? parsed.kws.join(', ') : '全部項目（依期間全覽）')}`,
+    `📊 符合總筆數：${lastAISubset.length} 筆（其中已標記內部轉帳 ${trCount} 筆，不計入下方實質收支）`,
+    `💰 實質總收入（含USD@${usdRate} / JPY@${jpyRate}折台）：+${fmtNum(realInc)} 元`,
+    `💸 實質總支出（含USD@${usdRate} / JPY@${jpyRate}折台）：-${fmtNum(realExp)} 元`,
+    `⚖️ 實質淨現金流：${netTwd >= 0 ? '+' : ''}${fmtNum(netTwd)} 元`,
+    ...fxLines,
+    ...(topExpLines.length ? [`\n🔥 前 ${topExpLines.length} 大支出項目（非內轉）：`, ...topExpLines] : []),
+    ...(topIncLines.length ? [`\n💎 前 ${topIncLines.length} 大收入項目（非內轉）：`, ...topIncLines] : []),
+    ...(topTags.length ? [`\n🏷️ 支出標籤排行（折合 TWD）：`, ...topTags] : []),
+    ...(Object.keys(byYr).length > 1 ? [
+      `\n📅 各年份淨收支小計（折合 TWD）：`,
+      ...Object.keys(byYr).sort((a, b) => b.localeCompare(a)).map(y => `  - ${y} 年：${fmtNum(byYr[y])} 元`)
+    ] : [])
   ];
   out.textContent = lines.join('\n');
   out.classList.remove('hidden');
 }
 
+function buildGeminiAnalysisPrompt() {
+  const q = document.getElementById('aiQuery').value.trim() || '請整理分類與異常支出';
+  if (!lastAIContext || lastAIContext.raw !== q) runLocalAISearch();
+  const usdRate = getUsdRate();
+  const jpyRate = getJpyRate();
+  const toTwd = r => (r.a || 0) * (r.cur === 'USD' ? usdRate : (r.cur === 'JPY' ? jpyRate : 1));
+  const ranked = [...lastAISubset].sort((a, b) => Math.abs(toTwd(b)) - Math.abs(toTwd(a)));
+  const sample = ranked.slice(0, 150).map(r =>
+    `${r.d}|${r.c}|${r.s}|${r.t}|${r.a}|${r.cur}|${r.tr ? '內轉' : '非內轉'}`
+  ).join('\n');
+  return `你是一位專業個人財務分析師。請根據以下已篩選的交易紀錄（共 ${lastAISubset.length} 筆，下表依金額大小列出前 ${Math.min(150, ranked.length)} 筆；匯率約 USD=${usdRate}、JPY=${jpyRate}），直接回答使用者的問題：「${q}」。\n請特別區分「實質消費／投資／房貸」與「疑似未標記內轉的銀行互轉或轉定存」，列出關鍵原因、金額拆解與具體建議。\n\n資料格式：日期|分類|來源|摘要|金額|幣別|內轉狀態\n${sample}`;
+}
+
 document.getElementById('btnCopyPrompt').onclick = async () => {
-  if (lastAISubset.length === 0) runLocalAISearch();
-  const sample = lastAISubset.slice(0, 120).map(r => `${r.d}|${r.c}|${r.t}|${r.a}`).join('\n');
-  const prompt = `你是一位專業個人財務分析師。請幫我排查與整理以下交易紀錄，回答：「${document.getElementById('aiQuery').value || '請整理分類與異常支出'}」。\n請剔除明顯不相關的項目（例如玩具、刮鬍刀等），列出真正相關的明細、各年度小計與總額。\n\n資料格式：日期|分類|摘要|金額\n${sample}`;
+  const prompt = buildGeminiAnalysisPrompt();
   await navigator.clipboard.writeText(prompt);
-  alert('已複製脫敏 Prompt！直接貼到 Gemini 即可分析。');
+  alert('已複製脫敏 Prompt（含自動辨識的日期區間與重點明細）！直接貼到 Gemini 即可分析。');
 };
 
 document.getElementById('btnSaveApiKey').onclick = async () => {
@@ -838,12 +2270,10 @@ document.getElementById('btnSaveApiKey').onclick = async () => {
 document.getElementById('btnCallGemini').onclick = async () => {
   const key = state.geminiKey || document.getElementById('geminiKey').value.trim();
   if (!key) { alert('請先填入 Gemini API Key。'); return; }
-  if (lastAISubset.length === 0) runLocalAISearch();
   const respBox = document.getElementById('geminiResp');
   respBox.textContent = 'AI 分析中...';
   respBox.classList.remove('hidden');
-  const sample = lastAISubset.slice(0, 120).map(r => `${r.d}|${r.c}|${r.t}|${r.a}`).join('\n');
-  const prompt = `你是個人財務助理。請針對用戶問題「${document.getElementById('aiQuery').value}」，剔除無關項目（如名稱偶然撞字的玩具或日用品），統計實際總額與年度趨勢：\n\n日期|分類|摘要|金額\n${sample}`;
+  const prompt = buildGeminiAnalysisPrompt();
   try {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -885,7 +2315,8 @@ function normalizeImportedRecord(raw, nextId) {
     cur: raw.cur ? String(raw.cur).trim() : 'TWD',
     tag: raw.tag ? String(raw.tag).trim() : '其他/未分類',
     tr: raw.tr ? 1 : 0,
-    ar: raw.ar !== undefined ? (raw.ar ? 1 : 0) : ((y && y < 2023) ? 1 : 0)
+    ar: raw.ar !== undefined ? (raw.ar ? 1 : 0) : ((y && y < 2023) ? 1 : 0),
+    ...(raw.extra && typeof raw.extra === 'object' ? { extra: raw.extra } : {})
   };
 }
 
@@ -925,7 +2356,7 @@ document.getElementById('importFile').onchange = async e => {
     });
     state.records = [...state.records, ...added];
     await persistVault();
-    populateFilters(); renderDashboard(); renderRecords();
+    populateFilters(); renderDashboard(); renderStocks(); renderRecords();
     st.textContent = `✅ 成功從 Excel 新增 ${fmtNum(added.length)} 筆資料！`;
   }
 };
@@ -956,7 +2387,7 @@ async function applyJsonTextImport(rawText, mode, statusEl) {
     state.records = rawRecords.map(r => normalizeImportedRecord(r, idCounter++));
     state.meta = { ...(state.meta || {}), ...metaObj };
     await persistVault();
-    populateFilters(); renderDashboard(); renderRecords();
+    populateFilters(); renderDashboard(); renderStocks(); renderRecords();
     return `✅ 已整包覆蓋匯入 ${fmtNum(state.records.length)} 筆資料（已加密存入本機）！`;
   } else {
     const seen = new Set(state.records.map(makeDedupKey));
@@ -981,7 +2412,7 @@ async function applyJsonTextImport(rawText, mode, statusEl) {
       state.meta = { ...(state.meta || {}), lastMergedSource: metaObj.source };
     }
     await persistVault();
-    populateFilters(); renderDashboard(); renderRecords();
+    populateFilters(); renderDashboard(); renderStocks(); renderRecords();
     return `✅ 合併完成：新增 ${fmtNum(addedCount)} 筆，自動過濾重複 ${fmtNum(skippedCount)} 筆（目前共 ${fmtNum(state.records.length)} 筆）！`;
   }
 }
@@ -1004,13 +2435,47 @@ document.getElementById('btnClearPastedJson').onclick = () => {
   document.getElementById('pasteImportStatus').textContent = '';
 };
 
-document.getElementById('btnQuickSave').onclick = async () => {
+async function doEncryptedDownload() {
   const pkg = await encryptPayload(state, cryptoKey, authSalt);
   const blob = new Blob([JSON.stringify(pkg)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `finance_backup_${new Date().toISOString().slice(0,10)}.enc`;
   a.click();
+}
+
+document.getElementById('btnQuickSave').onclick = async () => {
+  if (!cryptoKey || !authSalt || isUnencryptedSession) {
+    document.getElementById('expPass1').value = '';
+    document.getElementById('expPass2').value = '';
+    document.getElementById('expPassMsg').textContent = '';
+    document.getElementById('exportPassModal').classList.remove('hidden');
+    document.getElementById('expPass1').focus();
+    return;
+  }
+  await doEncryptedDownload();
+};
+
+document.getElementById('btnCancelExpPass').onclick = () => {
+  document.getElementById('exportPassModal').classList.add('hidden');
+};
+
+document.getElementById('btnConfirmExpPass').onclick = async () => {
+  const p1 = document.getElementById('expPass1').value;
+  const p2 = document.getElementById('expPass2').value;
+  const msg = document.getElementById('expPassMsg');
+  msg.textContent = '';
+  if (p1.length < 6) { msg.textContent = '密碼至少需要 6 碼。'; return; }
+  if (p1 !== p2) { msg.textContent = '兩次輸入的密碼不一致。'; return; }
+  authSalt = crypto.getRandomValues(new Uint8Array(16));
+  cryptoKey = await deriveKey(p1, authSalt);
+  isUnencryptedSession = false;
+  state.meta = { ...(state.meta || {}), authMode: 'password_only' };
+  await persistVault();
+  const badge = document.getElementById('unencBadge');
+  if (badge) badge.classList.add('hidden');
+  document.getElementById('exportPassModal').classList.add('hidden');
+  await doEncryptedDownload();
 };
 
 function exportXlsx(rows, filename) {
@@ -1018,7 +2483,9 @@ function exportXlsx(rows, filename) {
   const data = rows.map(r => ({
     '日期': r.d, '年份': r.y, '分類': r.c, '來源工作表': r.s,
     '摘要明細': r.t, '金額': r.a, '幣別': r.cur, '標籤': r.tag,
-    '是否內轉': r.tr ? '是' : '否', '是否歸檔': r.ar ? '是' : '否'
+    '是否內轉': r.tr ? '是' : '否', '是否歸檔': r.ar ? '是' : '否',
+    '股票代號': (r.extra && r.extra.ticker) ? r.extra.ticker : '',
+    '專屬欄位': r.extra ? JSON.stringify(r.extra) : ''
   }));
   const ws = XLSX.utils.json_to_sheet(data);
   XLSX.utils.book_append_sheet(wb, ws, '明細總表');
@@ -1033,6 +2500,112 @@ document.getElementById('btnExportFilteredXlsx').onclick = () => exportXlsx(getF
     if (e.key === 'Enter') document.getElementById('authSubmitBtn').click();
   });
 });
+
+// === Account Balances Modal Handlers ===
+(function initAccountModal() {
+  const modal = document.getElementById('acctModal');
+  const listEl = document.getElementById('acctEditList');
+  const btnToggle = document.getElementById('btnToggleAcctDetail');
+  const cardsGrid = document.getElementById('acctCardsGrid');
+
+  if (btnToggle && cardsGrid) {
+    btnToggle.onclick = () => {
+      const hidden = cardsGrid.classList.toggle('hidden');
+      btnToggle.textContent = hidden ? '展開明細' : '收合明細';
+    };
+  }
+
+  function renderAcctEditRows(accts) {
+    const sheetOpts = ['', ...ALL_TABS].map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s || '（不綁定）')}</option>`).join('');
+    listEl.innerHTML = accts.map((a, idx) => `
+      <div class="acct-edit-row" data-idx="${idx}">
+        <input type="text" class="ae-name" value="${escapeHtml(a.name || '')}" placeholder="帳戶名稱" style="padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:12px;">
+        <select class="ae-sheet" style="padding:6px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:12px;">${sheetOpts}</select>
+        <select class="ae-cur" style="padding:6px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:12px;">
+          <option value="TWD"${a.cur==='TWD'?' selected':''}>TWD</option>
+          <option value="JPY"${a.cur==='JPY'?' selected':''}>JPY</option>
+          <option value="USD"${a.cur==='USD'?' selected':''}>USD</option>
+        </select>
+        <select class="ae-type" style="padding:6px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:12px;">
+          <option value="活存"${a.type==='活存'?' selected':''}>活存</option>
+          <option value="定存"${a.type==='定存'?' selected':''}>定存</option>
+          <option value="證券/美股"${a.type==='證券/美股'?' selected':''}>證券/美股</option>
+          <option value="現金"${a.type==='現金'?' selected':''}>現金</option>
+        </select>
+        <input type="number" step="0.01" class="ae-bal" value="${Number(a.baseBal) || 0}" placeholder="餘額" style="padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:12px;">
+        <input type="date" class="ae-date" value="${escapeHtml(a.baseDate || new Date().toISOString().slice(0,10))}" style="padding:6px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:12px;">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <label style="font-size:11px;display:inline-flex;align-items:center;gap:3px;white-space:nowrap;" title="自動加減基準日後的新增明細">
+            <input type="checkbox" class="ae-auto"${a.autoTrack ? ' checked' : ''}>追蹤
+          </label>
+          <button type="button" class="btn btn-outline btn-sm ae-del" style="padding:3px 7px;color:var(--danger);">🗑</button>
+        </div>
+        <input type="text" class="ae-note" value="${escapeHtml(a.note || '')}" placeholder="備註（選填）" style="grid-column:1 / -1;padding:4px 8px;border-radius:6px;border:1px dashed var(--border);background:var(--bg);color:var(--muted);font-size:11px;">
+      </div>
+    `).join('');
+
+    listEl.querySelectorAll('.acct-edit-row').forEach((row, i) => {
+      const sel = row.querySelector('.ae-sheet');
+      if (sel && accts[i].sheet) sel.value = accts[i].sheet;
+      row.querySelector('.ae-del').onclick = () => row.remove();
+    });
+  }
+
+  function collectAcctRows() {
+    const out = [];
+    listEl.querySelectorAll('.acct-edit-row').forEach((row, idx) => {
+      const name = row.querySelector('.ae-name').value.trim();
+      if (!name) return;
+      out.push({
+        id: 'acct_' + idx + '_' + Date.now(),
+        name,
+        sheet: row.querySelector('.ae-sheet').value,
+        cur: row.querySelector('.ae-cur').value,
+        type: row.querySelector('.ae-type').value,
+        baseBal: parseFloat(row.querySelector('.ae-bal').value) || 0,
+        baseDate: row.querySelector('.ae-date').value || new Date().toISOString().slice(0, 10),
+        autoTrack: row.querySelector('.ae-auto').checked,
+        note: row.querySelector('.ae-note').value.trim()
+      });
+    });
+    return out;
+  }
+
+  document.getElementById('btnEditAccounts').onclick = () => {
+    ensureAccountsInitialized();
+    renderAcctEditRows(state.accounts);
+    modal.classList.remove('hidden');
+  };
+  document.getElementById('btnCloseAcctModal').onclick = () => modal.classList.add('hidden');
+  document.getElementById('btnCancelAcctModal').onclick = () => modal.classList.add('hidden');
+  document.getElementById('btnAddAcctRow').onclick = () => {
+    const cur = collectAcctRows();
+    cur.push({
+      id: 'acct_new_' + Date.now(),
+      name: '新帳戶',
+      sheet: '',
+      cur: 'TWD',
+      type: '活存',
+      baseBal: 0,
+      baseDate: new Date().toISOString().slice(0, 10),
+      autoTrack: true,
+      note: ''
+    });
+    renderAcctEditRows(cur);
+  };
+  document.getElementById('btnResetDefaultAccts').onclick = () => {
+    if (confirm('確定要還原為 Excel 預設帳戶餘額嗎？')) {
+      renderAcctEditRows(DEFAULT_ACCOUNTS.map(a => ({ ...a })));
+    }
+  };
+  document.getElementById('btnSaveAcctModal').onclick = async () => {
+    state.accounts = collectAcctRows();
+    await persistVault();
+    renderAccountsOverview();
+    modal.classList.add('hidden');
+  };
+})();
+
 initAuthUI();
 </script>
 </body>
