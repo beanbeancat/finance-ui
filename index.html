@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統</title>
+<title>個人理財規劃管理系統 v18</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v17</h2>
+      <h2>💰 理財管理 v18</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -749,7 +749,7 @@ const ALL_TABS = [
 ];
 
 const BASE_CATEGORIES = [
-  '日常消費', '房屋費用', '薪資收入', '銀行台幣', '銀行外幣',
+  '日常消費', '房屋費用', '薪資收入', '其他收入', '銀行台幣', '銀行外幣',
   '投資理財', '投資損益', '保險與教育', '保險理賠', '子女'
 ];
 
@@ -1263,7 +1263,7 @@ function collectDynamicTabFields(tabName) {
 
 const DEFAULT_TAG_SUGGESTIONS = [
   '交通/汽機車', '餐飲/食品', '醫療/保健', '教育/學習', '保險',
-  '薪資/利息', '房屋/水電', '投資/換匯', '信用卡/儲值', '內部轉帳',
+  '薪資/利息', '其他收入', '房屋/水電', '投資/換匯', '信用卡/儲值', '內部轉帳',
   '稅務/規費', '旅遊/休閒', '購物/日用品', '通訊/網路', '孝親/家庭', '其他/未分類'
 ];
 
