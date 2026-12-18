@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v18</title>
+<title>個人理財規劃管理系統 v19</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v18</h2>
+      <h2>💰 理財管理 v19</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -804,7 +804,7 @@ const TAB_FIELD_SCHEMAS = {
     defaultCat: '日常消費', defaultCur: 'TWD',
     title: '信用卡及現金消費專屬欄位',
     fields: [
-      { key: 'payMethod', label: '付款方式／卡片', type: 'select', options: ['國泰cube卡', '星展信用卡', '玉山熊本熊卡', '玉山ubear卡', '中國信託LINE鼎極卡', '現金', '街口帳戶', 'Apple Pay', '其他'] },
+      { key: 'payMethod', label: '付款方式／卡片（僅支出顯示）', type: 'select', expenseOnly: true, options: ['國泰cube卡', '星展信用卡', '玉山熊本熊卡', '玉山ubear卡', '中國信託LINE鼎極卡', '現金', '街口帳戶', 'Apple Pay', '其他'] },
       { key: 'subNote', label: '消費備註（如 Travel / Car / 紅利折抵）', type: 'text', placeholder: '選填' }
     ]
   },
@@ -1187,7 +1187,8 @@ function renderDynamicTabFields(tabName, existingExtra, isNewRecord) {
         <label for="${fid}" style="margin:0;font-weight:500;">${escapeHtml(f.label)}</label>
       </div>`;
     } else if (f.type === 'select') {
-      htmlStr += `<div class="field" style="margin-bottom:8px;"><label>${escapeHtml(f.label)}</label>
+      const eoAttr = f.expenseOnly ? ' data-expense-only="1"' : '';
+      htmlStr += `<div class="field"${eoAttr} style="margin-bottom:8px;"><label>${escapeHtml(f.label)}</label>
         <select id="${fid}">${f.options.map(o => `<option value="${escapeHtml(o)}" ${String(val) === o ? 'selected' : ''}>${escapeHtml(o)}</option>`).join('')}</select></div>`;
     } else {
       htmlStr += `<div class="field" style="margin-bottom:8px;"><label>${escapeHtml(f.label)}</label>
@@ -1195,6 +1196,7 @@ function renderDynamicTabFields(tabName, existingExtra, isNewRecord) {
     }
   });
   box.innerHTML = htmlStr;
+  updateExpenseOnlyFields();
 
   // Bind smart helpers for 凱基銀 / Fidelity
   const chkKids = document.getElementById('dyn_isKids');
@@ -1243,10 +1245,33 @@ function ensureCatOption(catName) {
   }
 }
 
+function isModalIncome() {
+  const amtEl = document.getElementById('mAmount');
+  const catEl = document.getElementById('mCat');
+  const raw = amtEl ? amtEl.value.trim() : '';
+  const num = raw !== '' ? parseFloat(raw) : NaN;
+  const cat = catEl ? catEl.value : '';
+  const incomeCats = ['薪資收入', '其他收入', '保險理賠'];
+  if (!Number.isNaN(num)) {
+    if (num > 0) return true;
+    if (num < 0) return false;
+  }
+  return incomeCats.includes(cat);
+}
+
+function updateExpenseOnlyFields() {
+  const hidePay = isModalIncome();
+  document.querySelectorAll('#dynamicTabFields [data-expense-only="1"]').forEach(el => {
+    el.classList.toggle('hidden', hidePay);
+  });
+}
+
 function collectDynamicTabFields(tabName) {
   const schema = getTabSchema(tabName);
   const extra = {};
+  const hidePay = isModalIncome();
   schema.fields.forEach(f => {
+    if (f.expenseOnly && hidePay) return;
     const el = document.getElementById('dyn_' + f.key);
     if (!el) return;
     if (f.type === 'checkbox') {
@@ -1934,8 +1959,13 @@ document.getElementById('btnToggleSign').onclick = () => {
   const el = document.getElementById('mAmount');
   if (!el || el.value === '') return;
   const n = parseFloat(el.value);
-  if (!Number.isNaN(n)) el.value = String(-n);
+  if (!Number.isNaN(n)) {
+    el.value = String(-n);
+    updateExpenseOnlyFields();
+  }
 };
+document.getElementById('mAmount').addEventListener('input', updateExpenseOnlyFields);
+document.getElementById('mCat').addEventListener('change', updateExpenseOnlyFields);
 
 document.getElementById('mSheetSelect').onchange = () => {
   const sel = document.getElementById('mSheetSelect').value;
