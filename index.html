@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v21</title>
+<title>個人理財規劃管理系統 v22</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v21</h2>
+      <h2>💰 理財管理 v22</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -655,7 +655,7 @@ function calcAccountLiveBalance(acct) {
   const baseDate = acct.baseDate || '1900-01-01';
   let delta = 0, cnt = 0;
   for (const r of state.records) {
-    if (r.s === acct.sheet && (r.cur || 'TWD') === acct.cur && typeof r.a === 'number' && r.d && r.d > baseDate) {
+    if (eqIgnoreCase(r.s, acct.sheet) && eqIgnoreCase(r.cur || 'TWD', acct.cur) && typeof r.a === 'number' && r.d && r.d > baseDate) {
       delta += r.a;
       cnt++;
     }
@@ -762,10 +762,108 @@ const SHEET_ALIASES = {
   '台新銀': '台新銀行', '台新國際商業銀行': '台新銀行'
 };
 
-function normalizeSheetName(name) {
+function eqIgnoreCase(a, b) {
+  return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+}
+
+function dedupeCaseInsensitive(arr) {
+  const seen = new Map();
+  for (const item of arr) {
+    const s = String(item || '').trim();
+    if (!s) continue;
+    const low = s.toLowerCase();
+    if (!seen.has(low)) seen.set(low, s);
+  }
+  return [...seen.values()];
+}
+
+const ALL_TABS_CI = new Map(ALL_TABS.map(x => [x.toLowerCase(), x]));
+const SHEET_ALIASES_CI = new Map(Object.entries(SHEET_ALIASES).map(([k, v]) => [k.toLowerCase(), v]));
+
+function buildExistingCanonicalMap(field) {
+  const m = new Map();
+  if (!Array.isArray(state.records)) return m;
+  for (const r of state.records) {
+    const v = String(r[field] || '').trim();
+    if (v) {
+      const low = v.toLowerCase();
+      if (!m.has(low)) m.set(low, v);
+    }
+  }
+  return m;
+}
+
+function normalizeSheetName(name, existingMap) {
   const s = String(name || '').trim();
   if (!s) return s;
-  return SHEET_ALIASES[s] || s;
+  const low = s.toLowerCase();
+  if (SHEET_ALIASES_CI.has(low)) return SHEET_ALIASES_CI.get(low);
+  if (ALL_TABS_CI.has(low)) return ALL_TABS_CI.get(low);
+  if (existingMap && existingMap.has(low)) return existingMap.get(low);
+  return s;
+}
+
+function normalizeCategoryName(name, existingMap) {
+  const s = String(name || '').trim();
+  if (!s) return '日常消費';
+  const stkMatch = s.match(/^股票[:：]\s*(.+)$/);
+  if (stkMatch) return '股票:' + stkMatch[1].trim().toUpperCase();
+  const low = s.toLowerCase();
+  for (const base of BASE_CATEGORIES) {
+    if (base.toLowerCase() === low) return base;
+  }
+  if (existingMap && existingMap.has(low)) return existingMap.get(low);
+  return s;
+}
+
+function normalizeTagName(name, existingMap) {
+  const s = String(name || '').trim();
+  if (!s) return '其他/未分類';
+  const stkMatch = s.match(/^股票[:：]\s*(.+)$/);
+  if (stkMatch) return '股票:' + stkMatch[1].trim().toUpperCase();
+  const low = s.toLowerCase();
+  if (typeof DEFAULT_TAG_SUGGESTIONS !== 'undefined') {
+    for (const base of DEFAULT_TAG_SUGGESTIONS) {
+      if (base.toLowerCase() === low) return base;
+    }
+  }
+  if (existingMap && existingMap.has(low)) return existingMap.get(low);
+  return s;
+}
+
+function normalizeAllStateRecords() {
+  let changed = false;
+  const seenSheets = new Map();
+  const seenCats = new Map();
+  const seenTags = new Map();
+  if (Array.isArray(state.records)) {
+    for (const r of state.records) {
+      if (r.s) {
+        const ns = normalizeSheetName(r.s, seenSheets);
+        if (ns !== r.s) { r.s = ns; changed = true; }
+        seenSheets.set(ns.toLowerCase(), ns);
+      }
+      if (r.c) {
+        const nc = normalizeCategoryName(r.c, seenCats);
+        if (nc !== r.c) { r.c = nc; changed = true; }
+        seenCats.set(nc.toLowerCase(), nc);
+      }
+      if (r.tag) {
+        const nt = normalizeTagName(r.tag, seenTags);
+        if (nt !== r.tag) { r.tag = nt; changed = true; }
+        seenTags.set(nt.toLowerCase(), nt);
+      }
+    }
+  }
+  if (Array.isArray(state.accounts)) {
+    for (const a of state.accounts) {
+      if (a.sheet) {
+        const ns = normalizeSheetName(a.sheet, seenSheets);
+        if (ns !== a.sheet) { a.sheet = ns; changed = true; }
+      }
+    }
+  }
+  return changed;
 }
 
 const BASE_CATEGORIES = [
@@ -1101,16 +1199,7 @@ document.getElementById('importEncLogin').onchange = async e => {
 document.getElementById('btnLock').onclick = () => { location.reload(); };
 
 function enterApp() {
-  let migratedAlias = false;
-  if (Array.isArray(state.records)) {
-    state.records.forEach(r => {
-      if (r.s) {
-        const ns = normalizeSheetName(r.s);
-        if (ns !== r.s) { r.s = ns; migratedAlias = true; }
-      }
-    });
-  }
-  if (migratedAlias) persistVault();
+  if (normalizeAllStateRecords()) persistVault();
   document.getElementById('authScreen').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
   const badge = document.getElementById('unencBadge');
@@ -1142,10 +1231,10 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
 // === Filters & Helpers ===
 function fmtNum(n) { return Math.round(n).toLocaleString('zh-TW'); }
 function populateFilters() {
-  const cats = [...new Set([...BASE_CATEGORIES, ...state.records.map(r => r.c).filter(Boolean)])].sort();
-  const sheets = [...new Set([...ALL_TABS, ...state.records.map(r => r.s).filter(Boolean)])];
+  const cats = dedupeCaseInsensitive([...BASE_CATEGORIES, ...state.records.map(r => r.c).filter(Boolean)]).sort();
+  const sheets = dedupeCaseInsensitive([...ALL_TABS, ...state.records.map(r => r.s).filter(Boolean)]);
   const years = [...new Set(state.records.map(r => r.y).filter(Boolean))].sort((a,b) => b - a);
-  const tags = [...new Set(state.records.map(r => r.tag).filter(Boolean))].sort();
+  const tags = dedupeCaseInsensitive(state.records.map(r => r.tag).filter(Boolean)).sort();
 
   const fill = (id, arr, label) => {
     const el = document.getElementById(id);
@@ -1327,7 +1416,7 @@ const DEFAULT_TAG_SUGGESTIONS = [
 ];
 
 function renderTagSuggestions(existingTags) {
-  const merged = [...new Set([...DEFAULT_TAG_SUGGESTIONS, ...(existingTags || [])])];
+  const merged = dedupeCaseInsensitive([...DEFAULT_TAG_SUGGESTIONS, ...(existingTags || [])]);
   const dl = document.getElementById('tagSuggestions');
   if (dl) dl.innerHTML = merged.map(t => `<option value="${escapeHtml(t)}">`).join('');
   const chips = document.getElementById('tagChips');
@@ -1364,10 +1453,10 @@ function getFilteredRecords() {
   const sortMode = document.getElementById('fSort') ? document.getElementById('fSort').value : 'date_desc';
 
   const filtered = state.records.filter(r => {
-    if (sheet && r.s !== sheet) return false;
-    if (cat && r.c !== cat) return false;
+    if (sheet && !eqIgnoreCase(r.s, sheet)) return false;
+    if (cat && !eqIgnoreCase(r.c, cat)) return false;
     if (yr && String(r.y) !== yr) return false;
-    if (tag && r.tag !== tag) return false;
+    if (tag && !eqIgnoreCase(r.tag, tag)) return false;
     if (ar === 'active' && r.ar === 1) return false;
     if (ar === 'archived' && r.ar !== 1) return false;
     if (q) {
@@ -1484,8 +1573,8 @@ function renderDashboard() {
 
   const rows = state.records.filter(r => {
     if (range === 'active' && r.ar === 1) return false;
-    if (sheet && r.s !== sheet) return false;
-    if (cat && r.c !== cat) return false;
+    if (sheet && !eqIgnoreCase(r.s, sheet)) return false;
+    if (cat && !eqIgnoreCase(r.c, cat)) return false;
     return true;
   });
 
@@ -2072,18 +2161,21 @@ document.getElementById('btnSaveModal').onclick = async () => {
   const idVal = document.getElementById('editId').value;
   const d = document.getElementById('mDate').value;
   const y = d ? parseInt(d.slice(0,4)) : null;
+  const existingSheets = buildExistingCanonicalMap('s');
+  const existingCats = buildExistingCanonicalMap('c');
+  const existingTags = buildExistingCanonicalMap('tag');
   const selSheet = document.getElementById('mSheetSelect').value;
-  const s = normalizeSheetName(selSheet === '__CUSTOM__' ? document.getElementById('mSheetCustom').value.trim() : selSheet) || '手動新增';
+  const s = normalizeSheetName(selSheet === '__CUSTOM__' ? document.getElementById('mSheetCustom').value.trim() : selSheet, existingSheets) || '手動新增';
   const extra = collectDynamicTabFields(s);
   const rec = {
     id: idVal ? parseInt(idVal) : (Math.max(0, ...state.records.map(x => x.id)) + 1),
     d, y,
-    c: document.getElementById('mCat').value,
+    c: normalizeCategoryName(document.getElementById('mCat').value, existingCats),
     s,
     t: document.getElementById('mDesc').value.trim(),
     a: document.getElementById('mAmount').value === '' ? null : parseFloat(document.getElementById('mAmount').value),
-    cur: document.getElementById('mCur').value || 'TWD',
-    tag: document.getElementById('mTag').value.trim() || '其他/未分類',
+    cur: (document.getElementById('mCur').value || 'TWD').toUpperCase(),
+    tag: normalizeTagName(document.getElementById('mTag').value, existingTags),
     tr: document.getElementById('mTransfer').checked ? 1 : 0,
     ar: (y && y < 2023) ? 1 : 0
   };
@@ -2371,13 +2463,13 @@ function normalizeImportedRecord(raw, nextId) {
     id: nextId,
     d,
     y,
-    c: raw.c ? String(raw.c).trim() : '日常消費',
+    c: normalizeCategoryName(raw.c),
     s: raw.s ? normalizeSheetName(raw.s) : 'JSON匯入',
     t: raw.t !== undefined && raw.t !== null ? String(raw.t).trim() : '',
     a: amt,
     b: typeof raw.b === 'number' ? raw.b : null,
-    cur: raw.cur ? String(raw.cur).trim() : 'TWD',
-    tag: raw.tag ? String(raw.tag).trim() : '其他/未分類',
+    cur: raw.cur ? String(raw.cur).trim().toUpperCase() : 'TWD',
+    tag: normalizeTagName(raw.tag),
     tr: raw.tr ? 1 : 0,
     ar: raw.ar !== undefined ? (raw.ar ? 1 : 0) : ((y && y < 2023) ? 1 : 0),
     ...(raw.extra && typeof raw.extra === 'object' ? { extra: raw.extra } : {})
@@ -2409,6 +2501,7 @@ document.getElementById('importFile').onchange = async e => {
       });
     });
     state.records = [...state.records, ...added];
+    normalizeAllStateRecords();
     await persistVault();
     populateFilters(); renderDashboard(); renderStocks(); renderRecords();
     st.textContent = `✅ 成功從 Excel 新增 ${fmtNum(added.length)} 筆資料！`;
@@ -2463,6 +2556,7 @@ async function applyJsonTextImport(rawText, mode, statusEl) {
     }
     let idCounter = 1;
     state.records = rawRecords.map(r => normalizeImportedRecord(r, idCounter++));
+    normalizeAllStateRecords();
     state.meta = { ...(state.meta || {}), ...metaObj };
     await persistVault();
     populateFilters(); renderDashboard(); renderStocks(); renderRecords();
@@ -2486,6 +2580,7 @@ async function applyJsonTextImport(rawText, mode, statusEl) {
       }
     }
     state.records = [...state.records, ...toAdd];
+    normalizeAllStateRecords();
     if (metaObj.source) {
       state.meta = { ...(state.meta || {}), lastMergedSource: metaObj.source };
     }
