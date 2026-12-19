@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v20</title>
+<title>個人理財規劃管理系統 v21</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v20</h2>
+      <h2>💰 理財管理 v21</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -748,6 +748,26 @@ const ALL_TABS = [
   'Fidelity(old)'
 ];
 
+
+const SHEET_ALIASES = {
+  '第一銀行': '一銀', '第一商業銀行': '一銀', '一銀台幣': '一銀',
+  '凱基銀行': '凱基銀', '凱基商業銀行': '凱基銀',
+  '台北富邦': '富邦銀', '台北富邦銀行': '富邦銀', '富邦銀行': '富邦銀',
+  '中國信託': '中信銀', '中國信託銀行': '中信銀', '中國信託商業銀行': '中信銀', '中信銀行': '中信銀',
+  '國泰世華銀行': '國泰世華', '國泰銀': '國泰世華', '國泰銀行': '國泰世華',
+  '玉山銀': '玉山銀行', '玉山商業銀行': '玉山銀行',
+  '永豐銀': '永豐銀行', '永豐商業銀行': '永豐銀行',
+  '兆豐銀': '兆豐銀行', '兆豐國際商業銀行': '兆豐銀行',
+  '元大銀': '元大銀行', '元大商業銀行': '元大銀行',
+  '台新銀': '台新銀行', '台新國際商業銀行': '台新銀行'
+};
+
+function normalizeSheetName(name) {
+  const s = String(name || '').trim();
+  if (!s) return s;
+  return SHEET_ALIASES[s] || s;
+}
+
 const BASE_CATEGORIES = [
   '日常消費', '房屋費用', '薪資收入', '其他收入', '銀行台幣', '銀行外幣',
   '投資理財', '投資損益', '保險與教育', '保險理賠', '子女'
@@ -1081,6 +1101,16 @@ document.getElementById('importEncLogin').onchange = async e => {
 document.getElementById('btnLock').onclick = () => { location.reload(); };
 
 function enterApp() {
+  let migratedAlias = false;
+  if (Array.isArray(state.records)) {
+    state.records.forEach(r => {
+      if (r.s) {
+        const ns = normalizeSheetName(r.s);
+        if (ns !== r.s) { r.s = ns; migratedAlias = true; }
+      }
+    });
+  }
+  if (migratedAlias) persistVault();
   document.getElementById('authScreen').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
   const badge = document.getElementById('unencBadge');
@@ -2043,7 +2073,7 @@ document.getElementById('btnSaveModal').onclick = async () => {
   const d = document.getElementById('mDate').value;
   const y = d ? parseInt(d.slice(0,4)) : null;
   const selSheet = document.getElementById('mSheetSelect').value;
-  const s = (selSheet === '__CUSTOM__' ? document.getElementById('mSheetCustom').value.trim() : selSheet) || '手動新增';
+  const s = normalizeSheetName(selSheet === '__CUSTOM__' ? document.getElementById('mSheetCustom').value.trim() : selSheet) || '手動新增';
   const extra = collectDynamicTabFields(s);
   const rec = {
     id: idVal ? parseInt(idVal) : (Math.max(0, ...state.records.map(x => x.id)) + 1),
@@ -2342,7 +2372,7 @@ function normalizeImportedRecord(raw, nextId) {
     d,
     y,
     c: raw.c ? String(raw.c).trim() : '日常消費',
-    s: raw.s ? String(raw.s).trim() : 'JSON匯入',
+    s: raw.s ? normalizeSheetName(raw.s) : 'JSON匯入',
     t: raw.t !== undefined && raw.t !== null ? String(raw.t).trim() : '',
     a: amt,
     b: typeof raw.b === 'number' ? raw.b : null,
@@ -2374,7 +2404,7 @@ document.getElementById('importFile').onchange = async e => {
         const a = typeof row[2] === 'number' ? row[2] : null;
         if (t || a !== null) {
           const y = /^20\d{2}/.test(d) ? parseInt(d.slice(0,4)) : null;
-          added.push({ id: nextId++, d, y, c: '匯入資料', s: name, t, a, cur: 'TWD', tag: '其他/未分類', tr: 0, ar: (y && y < 2023) ? 1 : 0 });
+          added.push({ id: nextId++, d, y, c: '匯入資料', s: normalizeSheetName(name), t, a, cur: 'TWD', tag: '其他/未分類', tr: 0, ar: (y && y < 2023) ? 1 : 0 });
         }
       });
     });
