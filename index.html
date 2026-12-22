@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v29</title>
+<title>個人理財規劃管理系統 v32</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v29</h2>
+      <h2>💰 理財管理 v32</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -161,6 +161,7 @@
       <button class="tab-btn active" data-tab="dashboard">📊 統計總覽</button>
       <button class="tab-btn" data-tab="stocks">📈 投資損益</button>
       <button class="tab-btn" data-tab="payslips">💼 薪資明細</button>
+      <button class="tab-btn" data-tab="insurance">🛡️ 保險理賠</button>
       <button class="tab-btn" data-tab="records">📋 收支明細</button>
       <button class="tab-btn" data-tab="ai">🤖 AI 智慧搜尋</button>
       <button class="tab-btn" data-tab="sync">☁️ 匯入/匯出/同步</button>
@@ -488,6 +489,59 @@
               </tr>
             </thead>
             <tbody id="payslipsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab: Insurance Claims (保險給付) -->
+    <section id="tab-insurance" class="hidden">
+      <div class="card" style="padding:12px 14px;">
+        <div class="card-title" style="margin-bottom:8px;">
+          <span>🛡️ 保險理賠紀錄（保險給付分頁專屬）</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" id="btnAddInsurance">＋ 新增理賠紀錄</button>
+            <button class="btn btn-outline btn-sm" id="btnExportInsuranceXlsx">📥 匯出保險理賠 .xlsx</button>
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
+          此分頁僅供記錄與查詢保險送件與理賠進度（送件日／保險公司／實際醫療支出／轉入銀行），<strong>預設不會計入「統計總覽」的收入加總</strong>，避免與銀行實際入帳（如一銀、中信銀）重複計算。
+        </div>
+        <div class="filters">
+          <input type="text" id="insSearch" placeholder="搜尋保險公司 / 摘要 / 銀行（如 南山、富邦、凱基、三商）...">
+          <select id="insYear">
+            <option value="">年份：全部</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">理賠案件筆數</div><div class="kpi-val" id="insKpiCount">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">理賠給付總額（TWD）</div><div class="kpi-val pos" id="insKpiPayout">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">實際醫療支出（TWD）</div><div class="kpi-val neg" id="insKpiCost">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">差額（給付 − 醫療支出）</div><div class="kpi-val" id="insKpiDiff">0</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>📋 保險理賠清單</span>
+          <span id="insTableHint" style="font-size:12px;color:var(--muted);font-weight:400;"></span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>送件日期</th>
+                <th>保險公司 / 來源</th>
+                <th>摘要 / 內容</th>
+                <th>轉入銀行</th>
+                <th style="text-align:right;">理賠金額</th>
+                <th style="text-align:right;">實際醫療支出</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="insuranceBody"></tbody>
           </table>
         </div>
       </div>
@@ -1325,6 +1379,7 @@ function enterApp() {
   renderDashboard();
   renderStocks();
   renderPayslips();
+  renderInsurance();
   renderRecords();
 }
 
@@ -1333,12 +1388,13 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.onclick = () => {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
-    ['dashboard', 'stocks', 'payslips', 'records', 'ai', 'sync'].forEach(t => {
+    ['dashboard', 'stocks', 'payslips', 'insurance', 'records', 'ai', 'sync'].forEach(t => {
       document.getElementById('tab-' + t).classList.toggle('hidden', btn.dataset.tab !== t);
     });
     if (btn.dataset.tab === 'dashboard') renderDashboard();
     if (btn.dataset.tab === 'stocks') renderStocks();
     if (btn.dataset.tab === 'payslips') renderPayslips();
+    if (btn.dataset.tab === 'insurance') renderInsurance();
   };
 });
 
@@ -1721,6 +1777,7 @@ function renderDashboard() {
   const rows = state.records.filter(r => {
     if (range === 'active' && r.ar === 1) return false;
     if (!eqIgnoreCase(sheet, 'income') && isPayslipRecord(r)) return false;
+    if (String(sheet || '').trim() !== '保險給付' && isInsuranceTabRecord(r)) return false;
     if (invMode === 'exclude' && isInvestmentRecord(r)) return false;
     if (invMode === 'exclude_fidelity' && isFidelityRecord(r)) return false;
     if (invMode === 'only' && !isInvestmentRecord(r)) return false;
@@ -2048,7 +2105,8 @@ function openCashflowDrilldown(periodLabel) {
     let status = '納入統計';
     let included = !isTr && twd !== null;
     if (!eqIgnoreCase(sheet, 'income') && isPayslipRecord(r)) { status = '薪資明細表(排除)'; included = false; }
-    else if (isTr) { status = isAutoTr ? '自動內轉-定存(排除)' : '內部轉帳(排除)'; included = false; }
+    else if (String(sheet || '').trim() !== '保險給付' && isInsuranceTabRecord(r)) { status = '保險理賠表(排除)'; included = false; }
+    else if (isTr) { status = isAutoTr ? (AUTO_TRANSFER_REIMBURSE_RE.test(String(r.t || '')) && r.a > 0 ? '自動排除-代刷/代付回款' : '自動內轉-定存(排除)') : '內部轉帳(排除)'; included = false; }
     else if (invMode === 'exclude' && isInv) { status = '投資(排除)'; included = false; }
     else if (invMode === 'only' && !isInv) { status = '非投資(排除)'; included = false; }
     else if (twd === null) { status = '未計入/無金額'; included = false; }
@@ -2145,7 +2203,7 @@ function renderPayslips() {
         <td style="text-align:right;">${fmtOpt(ex.gross)}</td>
         <td style="text-align:right;" class="neg">${fmtOpt(ex.deduct)}</td>
         <td style="text-align:right;" class="pos">${fmtOpt(ex.bonus)}</td>
-        <td><button class="btn btn-outline btn-sm" onclick="editRecord(${origIdx})">編輯</button></td>
+        <td><button class="btn btn-outline btn-sm" onclick="openEdit(${r.id})">編輯</button></td>
       </tr>
     `;
   }).join('');
@@ -2159,15 +2217,15 @@ function renderPayslips() {
 const _btnAddPs = document.getElementById('btnAddPayslip');
 if (_btnAddPs) {
   _btnAddPs.onclick = () => {
-    if (typeof openModal === 'function') {
-      openModal();
-      const sEl = document.getElementById('mSheet');
-      if (sEl) { sEl.value = 'income'; sEl.dispatchEvent(new Event('change')); }
-      const cEl = document.getElementById('mCat');
-      if (cEl) cEl.value = '薪資收入';
-      const curEl = document.getElementById('mCur');
-      if (curEl) curEl.value = 'TWD';
-    }
+    triggerAddModal();
+    const sEl = document.getElementById('mSheet');
+    if (sEl) { sEl.value = 'income'; sEl.dispatchEvent(new Event('change')); }
+    const cEl = document.getElementById('mCat');
+    if (cEl) cEl.value = '薪資收入';
+    const curEl = document.getElementById('mCur');
+    if (curEl) curEl.value = 'TWD';
+    const trEl = document.getElementById('mTransfer');
+    if (trEl) trEl.checked = false;
   };
 }
 
@@ -2190,6 +2248,122 @@ if (_btnExpPs) {
     });
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), '薪資明細');
     XLSX.writeFile(wb, 'Finance_Payslips.xlsx');
+  };
+}
+
+
+// === Insurance Claims Tab (保險給付) ===
+function getInsuranceRecords() {
+  const q = (document.getElementById('insSearch')?.value || '').trim().toLowerCase();
+  const yr = document.getElementById('insYear')?.value || '';
+  return state.records
+    .filter(r => isInsuranceTabRecord(r))
+    .filter(r => !yr || String(r.y || (r.d || '').slice(0, 4)) === yr)
+    .filter(r => {
+      if (!q) return true;
+      const ex = r.extra || {};
+      return `${r.d || ''} ${r.t || ''} ${r.c || ''} ${ex.insurer || ''} ${ex.bank || ''}`.toLowerCase().includes(q);
+    })
+    .sort((a, b) => String(b.d || '').localeCompare(String(a.d || '')));
+}
+
+function renderInsurance() {
+  const yrSel = document.getElementById('insYear');
+  if (yrSel) {
+    const curYr = yrSel.value;
+    const yrs = [...new Set(state.records.filter(isInsuranceTabRecord).map(r => r.y || (r.d || '').slice(0, 4)).filter(Boolean))].sort((a, b) => Number(b) - Number(a));
+    yrSel.innerHTML = '<option value="">年份：全部</option>' + yrs.map(y => `<option value="${y}">${y} 年</option>`).join('');
+    if (yrs.includes(Number(curYr)) || yrs.includes(curYr)) yrSel.value = curYr;
+  }
+  const rows = getInsuranceRecords();
+  let sumPayout = 0, sumCost = 0;
+  rows.forEach(r => {
+    if (typeof r.a === 'number') sumPayout += r.a;
+    const ex = r.extra || {};
+    const cost = Number(ex.actualCost);
+    if (Number.isFinite(cost) && cost > 0) sumCost += cost;
+  });
+  const diff = sumPayout - sumCost;
+
+  const cEl = document.getElementById('insKpiCount');
+  const pEl = document.getElementById('insKpiPayout');
+  const mEl = document.getElementById('insKpiCost');
+  const dEl = document.getElementById('insKpiDiff');
+  if (cEl) cEl.textContent = fmtNum(rows.length);
+  if (pEl) pEl.textContent = fmtNum(sumPayout);
+  if (mEl) mEl.textContent = fmtNum(sumCost);
+  if (dEl) {
+    dEl.textContent = (diff >= 0 ? '+' : '') + fmtNum(diff);
+    dEl.className = 'kpi-val ' + (diff >= 0 ? 'pos' : 'neg');
+  }
+
+  const hint = document.getElementById('insTableHint');
+  if (hint) hint.textContent = `共 ${rows.length} 筆（不計入統計總覽）`;
+
+  const body = document.getElementById('insuranceBody');
+  if (!body) return;
+  if (!rows.length) {
+    body.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px;">目前篩選條件下沒有保險理賠紀錄。</td></tr>';
+    return;
+  }
+  body.innerHTML = rows.map(r => {
+    const ex = r.extra || {};
+    const origIdx = state.records.indexOf(r);
+    const fmtOpt = v => (v !== undefined && v !== null && String(v).trim() !== '' && Number.isFinite(Number(v))) ? fmtNum(Number(v)) : '-';
+    return `
+      <tr>
+        <td style="white-space:nowrap;">${escapeHtml(r.d || '')}</td>
+        <td style="white-space:nowrap;">${escapeHtml(ex.submitDate || '-')}</td>
+        <td>${escapeHtml(ex.insurer || r.c || '-')}</td>
+        <td><strong>${escapeHtml(r.t || '')}</strong></td>
+        <td>${escapeHtml(ex.bank || '-')}</td>
+        <td style="text-align:right;" class="pos">${typeof r.a === 'number' ? fmtNum(r.a) : '-'}</td>
+        <td style="text-align:right;" class="neg">${fmtOpt(ex.actualCost)}</td>
+        <td><button class="btn btn-outline btn-sm" onclick="openEdit(${r.id})">編輯</button></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+['insSearch', 'insYear'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.oninput = renderInsurance;
+});
+
+const _btnAddIns = document.getElementById('btnAddInsurance');
+if (_btnAddIns) {
+  _btnAddIns.onclick = () => {
+    triggerAddModal();
+    const sEl = document.getElementById('mSheet');
+    if (sEl) { sEl.value = '保險給付'; sEl.dispatchEvent(new Event('change')); }
+    const cEl = document.getElementById('mCat');
+    if (cEl) cEl.value = '保險理賠';
+    const curEl = document.getElementById('mCur');
+    if (curEl) curEl.value = 'TWD';
+    const trEl = document.getElementById('mTransfer');
+    if (trEl) trEl.checked = false;
+  };
+}
+
+const _btnExpIns = document.getElementById('btnExportInsuranceXlsx');
+if (_btnExpIns) {
+  _btnExpIns.onclick = () => {
+    const rows = getInsuranceRecords();
+    const wb = XLSX.utils.book_new();
+    const data = rows.map(r => {
+      const ex = r.extra || {};
+      return {
+        '日期': r.d || '',
+        '送件日期': ex.submitDate || '',
+        '保險公司/來源': ex.insurer || r.c || '',
+        '摘要': r.t || '',
+        '轉入銀行': ex.bank || '',
+        '理賠金額(TWD)': typeof r.a === 'number' ? r.a : '',
+        '實際醫療支出(TWD)': ex.actualCost ?? ''
+      };
+    });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), '保險理賠');
+    XLSX.writeFile(wb, 'Finance_Insurance_Claims.xlsx');
   };
 }
 
@@ -2242,12 +2416,18 @@ function isPayslipRecord(r) {
   return !!(r && eqIgnoreCase(String(r.s || '').trim(), 'income'));
 }
 
+function isInsuranceTabRecord(r) {
+  return !!(r && String(r.s || '').trim() === '保險給付');
+}
+
 const AUTO_TRANSFER_DEPOSIT_RE = /(提前解定存|解定存|定存結清|定存解約|定存中途解約|定存到期|轉定存|定存\d+萬|中解本|日幣\d+萬定存)/i;
+const AUTO_TRANSFER_REIMBURSE_RE = /(代刷|代付|代墊|墊付|代購)/i;
 const DEPOSIT_INTEREST_RE = /(定存利息|定存息|定存轉息|存單息|活存息|利息)/i;
 
 function isAutoTransfer(r) {
   if (!r) return false;
   const t = String(r.t || '');
+  if (typeof r.a === 'number' && r.a > 0 && AUTO_TRANSFER_REIMBURSE_RE.test(t)) return true;
   if (DEPOSIT_INTEREST_RE.test(t) && !/(提前解定存|定存結清|定存解約|定存中途解約|定存到期|轉定存|定存\d+萬|中解本)/.test(t)) return false;
   return AUTO_TRANSFER_DEPOSIT_RE.test(t);
 }
@@ -2773,7 +2953,7 @@ window.delRecord = async (id) => {
   if (!confirm('確定刪除此筆紀錄？')) return;
   state.records = state.records.filter(x => x.id !== id);
   await persistVault();
-  renderRecords(); renderDashboard(); renderStocks(); renderPayslips();
+  renderRecords(); renderDashboard(); renderStocks(); renderPayslips(); renderInsurance();
 };
 document.getElementById('btnCancelModal').onclick = () => document.getElementById('recordModal').classList.add('hidden');
 document.getElementById('btnSaveModal').onclick = async () => {
@@ -2807,7 +2987,7 @@ document.getElementById('btnSaveModal').onclick = async () => {
   }
   await persistVault();
   document.getElementById('recordModal').classList.add('hidden');
-  populateFilters(); renderRecords(); renderDashboard(); renderStocks(); renderPayslips(); renderStocks();
+  populateFilters(); renderRecords(); renderDashboard(); renderStocks(); renderPayslips(); renderInsurance(); renderStocks();
 };
 
 // === AI Search & Gemini Integration (Natural Language + Date Parser) ===
