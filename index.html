@@ -233,8 +233,19 @@
 
       <div class="card">
         <div class="card-title">
-          <span>📅 每月收入 / 支出與淨現金流趨勢</span>
+          <span id="dashTrendTitle">📅 每月收入 / 支出與淨現金流趨勢</span>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select id="dashTrendGran" style="padding:5px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+              <option value="week">按週（一～日）</option>
+              <option value="month" selected>按月</option>
+              <option value="year">按年</option>
+            </select>
+            <select id="dashTrendSeries" style="padding:5px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+              <option value="all" selected>All（全部顯示）</option>
+              <option value="income">收入 Only</option>
+              <option value="expense">支出 Only</option>
+              <option value="net">淨收支 Only</option>
+            </select>
             <select id="dashMonthYear" style="padding:5px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
               <option value="recent12">近 12 個月</option>
               <option value="all">全部月份</option>
@@ -248,7 +259,7 @@
         <div class="card-title">
           <span>📋 每週 / 每月 / 每年 淨收入與支出明細</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-outline btn-sm" id="btnCashWeekly">按週明細（一～日）</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnCashWeekly">按週支出（一～日）</button>
             <button type="button" class="btn btn-primary btn-sm" id="btnCashMonthly">按月明細</button>
             <button type="button" class="btn btn-outline btn-sm" id="btnCashYearly">按年明細</button>
             <button type="button" class="btn btn-outline btn-sm" id="btnExportCashflowXlsx">📥 匯出收支表 .xlsx</button>
@@ -256,7 +267,7 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead>
+            <thead id="cashflowTableHead">
               <tr>
                 <th>期間</th>
                 <th>筆數</th>
@@ -1523,7 +1534,7 @@ document.getElementById('dashJpyRate').onchange = async e => {
 };
 
 // === Dashboard ===
-['dashRange', 'dashSheet', 'dashCat', 'dashCurMode', 'dashMonthYear'].forEach(id => {
+['dashRange', 'dashSheet', 'dashCat', 'dashCurMode', 'dashMonthYear', 'dashTrendGran', 'dashTrendSeries'].forEach(id => {
   const el = document.getElementById(id);
   if (el) el.onchange = renderDashboard;
 });
@@ -1540,9 +1551,8 @@ document.getElementById('btnCashYearly').onclick = () => setCashflowViewMode('ye
 document.getElementById('btnExportCashflowXlsx').onclick = () => {
   const wb = XLSX.utils.book_new();
   const wsW = XLSX.utils.json_to_sheet(lastCashflowWeekly.map(x => ({
-    '週次(一～日)': x.period, '筆數': x.cnt, '總收入(TWD)': Math.round(x.i),
-    '總支出(TWD)': Math.round(x.e), '淨收入/支出(TWD)': Math.round(x.net),
-    '淨儲蓄率(%)': x.rate !== null ? Number(x.rate.toFixed(1)) : ''
+    '週次(一～日)': x.period, '支出筆數': x.cnt, '總支出(TWD)': Math.round(x.e),
+    '占總支出(%)': x.pct !== null ? Number(x.pct.toFixed(1)) : 0
   })));
   const wsM = XLSX.utils.json_to_sheet(lastCashflowMonthly.map(x => ({
     '月份': x.period, '筆數': x.cnt, '總收入(TWD)': Math.round(x.i),
@@ -1554,7 +1564,7 @@ document.getElementById('btnExportCashflowXlsx').onclick = () => {
     '總支出(TWD)': Math.round(x.e), '淨收入/支出(TWD)': Math.round(x.net),
     '淨儲蓄率(%)': x.rate !== null ? Number(x.rate.toFixed(1)) : ''
   })));
-  XLSX.utils.book_append_sheet(wb, wsW, '每週收支淨額');
+  XLSX.utils.book_append_sheet(wb, wsW, '每週支出明細');
   XLSX.utils.book_append_sheet(wb, wsM, '每月收支淨額');
   XLSX.utils.book_append_sheet(wb, wsY, '每年收支淨額');
   XLSX.writeFile(wb, 'Finance_Cashflow_Summary.xlsx');
@@ -1602,6 +1612,7 @@ function renderDashboard() {
   const byYear = {};
   const byMonth = {};
   const byWeek = {};
+  const byWeekAll = {};
   const byTag = {};
 
   rows.forEach(r => {
@@ -1635,9 +1646,14 @@ function renderDashboard() {
     }
     const wk = getMondayWeekBounds(r.d);
     if (wk) {
-      byWeek[wk.key] = byWeek[wk.key] || { label: wk.label, i: 0, e: 0, cnt: 0 };
-      byWeek[wk.key].cnt++;
-      if (amtTwd >= 0) byWeek[wk.key].i += amtTwd; else byWeek[wk.key].e += Math.abs(amtTwd);
+      byWeekAll[wk.key] = byWeekAll[wk.key] || { label: wk.label, i: 0, e: 0, cnt: 0 };
+      byWeekAll[wk.key].cnt++;
+      if (amtTwd >= 0) byWeekAll[wk.key].i += amtTwd; else byWeekAll[wk.key].e += Math.abs(amtTwd);
+      if (amtTwd < 0) {
+        byWeek[wk.key] = byWeek[wk.key] || { label: wk.label, e: 0, cnt: 0 };
+        byWeek[wk.key].cnt++;
+        byWeek[wk.key].e += Math.abs(amtTwd);
+      }
     }
     if (amtTwd < 0) {
       const tg = r.tag || '其他/未分類';
@@ -1701,8 +1717,10 @@ function renderDashboard() {
     options: { responsive: true, maintainAspectRatio: false }
   });
 
-  // Monthly chart & tables
+  // Trend chart (Week / Month / Year + All / Income Only / Expense Only / Net Only)
   const monthSel = document.getElementById('dashMonthYear')?.value || 'recent12';
+  const trendGran = document.getElementById('dashTrendGran')?.value || 'month';
+  const trendSeries = document.getElementById('dashTrendSeries')?.value || 'all';
   let allMonths = Object.keys(byMonth).sort();
   let dispMonths = allMonths;
   if (monthSel === 'recent12') {
@@ -1714,31 +1732,81 @@ function renderDashboard() {
       dispMonths.push(ym);
     }
   }
-  const mIncData = dispMonths.map(ym => Math.round((byMonth[ym]?.i) || 0));
-  const mExpData = dispMonths.map(ym => Math.round((byMonth[ym]?.e) || 0));
-  const mNetData = dispMonths.map(ym => Math.round(((byMonth[ym]?.i) || 0) - ((byMonth[ym]?.e) || 0)));
+
+  let trendLabels = [];
+  let tIncData = [];
+  let tExpData = [];
+  let tNetData = [];
+  let granPrefix = '每月';
+  if (trendGran === 'week') {
+    granPrefix = '每週';
+    let weekKeys = Object.keys(byWeekAll).sort();
+    if (/^\d{4}$/.test(monthSel)) {
+      weekKeys = weekKeys.filter(k => k.startsWith(monthSel + '-'));
+    } else if (monthSel === 'recent12') {
+      weekKeys = weekKeys.slice(-12);
+    }
+    trendLabels = weekKeys.map(k => byWeekAll[k].label);
+    tIncData = weekKeys.map(k => Math.round(byWeekAll[k].i || 0));
+    tExpData = weekKeys.map(k => Math.round(byWeekAll[k].e || 0));
+    tNetData = weekKeys.map(k => Math.round((byWeekAll[k].i || 0) - (byWeekAll[k].e || 0)));
+  } else if (trendGran === 'year') {
+    granPrefix = '每年';
+    trendLabels = ys;
+    tIncData = ys.map(y => Math.round((byYear[y]?.i) || 0));
+    tExpData = ys.map(y => Math.round((byYear[y]?.e) || 0));
+    tNetData = ys.map(y => Math.round(((byYear[y]?.i) || 0) - ((byYear[y]?.e) || 0)));
+  } else {
+    granPrefix = '每月';
+    trendLabels = dispMonths;
+    tIncData = dispMonths.map(ym => Math.round((byMonth[ym]?.i) || 0));
+    tExpData = dispMonths.map(ym => Math.round((byMonth[ym]?.e) || 0));
+    tNetData = dispMonths.map(ym => Math.round(((byMonth[ym]?.i) || 0) - ((byMonth[ym]?.e) || 0)));
+  }
+
+  const trendTitleEl = document.getElementById('dashTrendTitle');
+  if (trendTitleEl) {
+    const sLabel = trendSeries === 'income' ? '收入趨勢' : (trendSeries === 'expense' ? '支出趨勢' : (trendSeries === 'net' ? '淨收支趨勢' : '收入 / 支出與淨現金流趨勢'));
+    trendTitleEl.textContent = `📅 ${granPrefix}${sLabel}`;
+  }
+
+  const trendDatasets = [];
+  if (trendSeries === 'all' || trendSeries === 'income') {
+    trendDatasets.push({ label: `${granPrefix}收入`, data: tIncData, backgroundColor: '#16a34a' });
+  }
+  if (trendSeries === 'all' || trendSeries === 'expense') {
+    trendDatasets.push({ label: `${granPrefix}支出`, data: tExpData, backgroundColor: '#dc2626' });
+  }
+  if (trendSeries === 'all' || trendSeries === 'net') {
+    trendDatasets.push({
+      label: `${granPrefix}淨收支`,
+      type: 'line',
+      data: tNetData,
+      borderColor: '#2563eb',
+      backgroundColor: '#2563eb',
+      tension: 0.25,
+      borderWidth: 2,
+      pointRadius: 3
+    });
+  }
 
   if (chartMonthObj) chartMonthObj.destroy();
   const mCanvas = document.getElementById('chartMonth');
   if (mCanvas) {
     chartMonthObj = new Chart(mCanvas, {
-      type: 'bar',
+      type: trendSeries === 'net' ? 'line' : 'bar',
       data: {
-        labels: dispMonths,
-        datasets: [
-          { label: '每月收入', data: mIncData, backgroundColor: '#16a34a' },
-          { label: '每月支出', data: mExpData, backgroundColor: '#dc2626' },
-          { label: '每月淨收支', type: 'line', data: mNetData, borderColor: '#2563eb', backgroundColor: '#2563eb', tension: 0.25, borderWidth: 2, pointRadius: 3 }
-        ]
+        labels: trendLabels,
+        datasets: trendDatasets
       },
       options: { responsive: true, maintainAspectRatio: false }
     });
   }
 
+  const totalWeekExp = Object.values(byWeek).reduce((acc, o) => acc + o.e, 0);
   lastCashflowWeekly = Object.keys(byWeek).sort().reverse().map(k => {
     const obj = byWeek[k];
-    const netVal = obj.i - obj.e;
-    return { period: obj.label, cnt: obj.cnt, i: obj.i, e: obj.e, net: netVal, rate: obj.i > 0 ? (netVal / obj.i * 100) : null };
+    return { period: obj.label, cnt: obj.cnt, e: obj.e, pct: totalWeekExp > 0 ? (obj.e / totalWeekExp * 100) : 0 };
   });
   lastCashflowMonthly = [...dispMonths].reverse().map(ym => {
     const obj = byMonth[ym] || { i: 0, e: 0, cnt: 0 };
@@ -1754,9 +1822,28 @@ function renderDashboard() {
 }
 
 function renderCashflowTable() {
+  const head = document.getElementById('cashflowTableHead');
   const body = document.getElementById('cashflowTableBody');
   if (!body) return;
-  const rows = cashflowViewMode === 'yearly' ? lastCashflowYearly : (cashflowViewMode === 'weekly' ? lastCashflowWeekly : lastCashflowMonthly);
+  if (cashflowViewMode === 'weekly') {
+    if (head) head.innerHTML = '<tr><th>期間（週一～週日）</th><th>支出筆數</th><th>總支出 (TWD)</th><th>占總支出比例</th></tr>';
+    const rows = lastCashflowWeekly;
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:16px;">目前篩選條件下沒有支出資料。</td></tr>';
+      return;
+    }
+    body.innerHTML = rows.map(x => `
+      <tr>
+        <td><strong>${escapeHtml(x.period)}</strong></td>
+        <td>${fmtNum(x.cnt)}</td>
+        <td class="neg">-${fmtNum(x.e)}</td>
+        <td>${x.pct.toFixed(1)}%</td>
+      </tr>
+    `).join('');
+    return;
+  }
+  if (head) head.innerHTML = '<tr><th>期間</th><th>筆數</th><th>總收入</th><th>總支出</th><th>淨收入 / 支出</th><th>淨儲蓄率</th></tr>';
+  const rows = cashflowViewMode === 'yearly' ? lastCashflowYearly : lastCashflowMonthly;
   if (!rows.length) {
     body.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:16px;">目前篩選條件下沒有收支資料。</td></tr>';
     return;
