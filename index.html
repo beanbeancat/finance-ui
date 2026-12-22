@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v33</title>
+<title>個人理財規劃管理系統 v34</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v33</h2>
+      <h2>💰 理財管理 v34</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -445,17 +445,24 @@
     <section id="tab-payslips" class="hidden">
       <div class="card" style="padding:12px 14px;">
         <div class="card-title" style="margin-bottom:8px;">
-          <span>💼 薪資明細紀錄（income 分頁專屬）</span>
+          <span>💼 薪資明細紀錄（income ＋ Askey 整併）</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" id="btnCopyLastPayslip">📋 複製上月薪資明細</button>
+            <button class="btn btn-outline btn-sm" id="btnImportPayslipDetails">🔄 匯入補齊明細 (.json/.xlsx)</button>
+            <input type="file" id="psImportFile" accept=".json,.xlsx" class="hidden">
             <button class="btn btn-outline btn-sm" id="btnExportPayslipsXlsx">📥 匯出薪資明細 .xlsx</button>
           </div>
         </div>
         <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
-          此分頁僅供記錄與查詢薪資單明細與各項扣款（勞保／健保／所得稅／勞退自提／福利金等），<strong>預設不會計入「統計總覽」的收入加總</strong>，避免與銀行實際入帳（如一銀）重複計算。點擊「複製上月薪資明細」或每列「複製」，系統會自動帶入所有扣款項目並將日期往後推一個月供你修改。
+          已整併 <strong>income（仲琦／正文／智易）</strong> 與 <strong>Askey（亞旭）</strong> 全部薪資與扣款明細欄位，<strong>預設不計入「統計總覽」收入加總</strong>，避免與銀行入帳重複計算。可點「匯入補齊明細」載入 <code>Payslips_Income_Askey_Full.json</code> 或無密碼的 <code>Expense_July2026.xlsx</code> 一鍵補齊歷史 115 筆扣款。
         </div>
         <div class="filters">
-          <input type="text" id="psSearch" placeholder="搜尋項目 / 期間 / 備註（如 仲琦、獎金、福委會）...">
+          <input type="text" id="psSearch" placeholder="搜尋項目 / 期間 / Memo（如 仲琦、亞旭、獎金）...">
+          <select id="psSource">
+            <option value="">來源：全部 (income + Askey)</option>
+            <option value="income">income</option>
+            <option value="Askey">Askey</option>
+          </select>
           <select id="psYear">
             <option value="">年份：全部</option>
           </select>
@@ -479,12 +486,13 @@
             <thead>
               <tr>
                 <th>日期</th>
+                <th>來源</th>
                 <th>項目 / 期間</th>
-                <th style="text-align:right;">表列金額</th>
+                <th style="text-align:right;">實領／表列</th>
                 <th style="text-align:right;">應稅薪資</th>
-                <th style="text-align:right;">應發金額</th>
-                <th style="text-align:right;">扣款合計</th>
-                <th>扣款明細</th>
+                <th style="text-align:right;">應發／稅前</th>
+                <th style="text-align:right;">扣款金額</th>
+                <th>扣款明細 / Memo</th>
                 <th style="text-align:right;">獎金</th>
                 <th>操作</th>
               </tr>
@@ -1094,28 +1102,52 @@ const TAB_FIELD_SCHEMAS = {
   },
   'income': {
     defaultCat: '薪資收入', defaultCur: 'TWD',
-    title: '薪資收入 (income) 專屬欄位（含扣款明細）',
+    title: '薪資明細專屬欄位（對應原始 Excel income / Askey）',
     fields: [
       { key: 'taxable', label: '應稅薪資', type: 'number', step: '1' },
-      { key: 'gross', label: '應發金額', type: 'number', step: '1' },
+      { key: 'gross', label: '應發金額（Askey：薪資收入稅前）', type: 'number', step: '1' },
+      { key: 'trustBonus', label: '信託公提獎勵金', type: 'number', step: '1' },
+      { key: 'deduct', label: '扣款金額（留空自動加總細項）', type: 'number', step: '1' },
+      { key: 'netPay', label: '實領', type: 'number', step: '1' },
       { key: 'bonus', label: '獎金', type: 'number', step: '1' },
-      { key: 'netPay', label: '實發金額', type: 'number', step: '1' },
-      { key: 'laborIns', label: '扣款－勞保費', type: 'number', step: '1' },
-      { key: 'healthIns', label: '扣款－健保費', type: 'number', step: '1' },
-      { key: 'incomeTax', label: '扣款－所得稅預扣', type: 'number', step: '1' },
-      { key: 'pension', label: '扣款－勞退自提', type: 'number', step: '1' },
-      { key: 'welfare', label: '扣款－福利金／團保', type: 'number', step: '1' },
-      { key: 'otherDeduct', label: '扣款－其他', type: 'number', step: '1' },
-      { key: 'deduct', label: '扣款合計（留空則自動加總上述細項）', type: 'number', step: '1' },
-      { key: 'deductNote', label: '扣款明細備註', type: 'text', placeholder: '例如：補充保費、眷屬健保、停車費' }
+      { key: 'meal', label: '餐費', type: 'number', step: '1' },
+      { key: 'leaveDeduct', label: '請假扣款', type: 'number', step: '1' },
+      { key: 'incomeTax', label: '所得稅', type: 'number', step: '1' },
+      { key: 'welfare', label: '福利金', type: 'number', step: '1' },
+      { key: 'laborIns', label: '勞保費', type: 'number', step: '1' },
+      { key: 'healthIns', label: '健保費', type: 'number', step: '1' },
+      { key: 'pension', label: '勞退自提', type: 'number', step: '1' },
+      { key: 'companyPension', label: '公司提撥', type: 'number', step: '1' },
+      { key: 'suppHealthIns', label: '補充保費', type: 'number', step: '1' },
+      { key: 'groupIns', label: '團保費用', type: 'number', step: '1' },
+      { key: 'trustDeduct', label: '信託扣款', type: 'number', step: '1' },
+      { key: 'otherDeduct', label: '其他', type: 'number', step: '1' },
+      { key: 'memo', label: 'Memo', type: 'text', placeholder: '假別、時數、級距或其他備註' }
     ]
   },
   'Askey': {
     defaultCat: '薪資收入', defaultCur: 'TWD',
-    title: 'Askey 薪資專屬欄位',
+    title: 'Askey 薪資明細專屬欄位（與 income 整併共用）',
     fields: [
-      { key: 'gross', label: '稅前金額', type: 'number', step: '1' },
-      { key: 'note', label: '備註', type: 'text' }
+      { key: 'taxable', label: '應稅薪資', type: 'number', step: '1' },
+      { key: 'gross', label: '薪資收入(稅前)／應發金額', type: 'number', step: '1' },
+      { key: 'trustBonus', label: '信託公提獎勵金', type: 'number', step: '1' },
+      { key: 'deduct', label: '扣款小計／扣款金額', type: 'number', step: '1' },
+      { key: 'netPay', label: '實領', type: 'number', step: '1' },
+      { key: 'bonus', label: '獎金', type: 'number', step: '1' },
+      { key: 'meal', label: '餐費', type: 'number', step: '1' },
+      { key: 'leaveDeduct', label: '請假扣款', type: 'number', step: '1' },
+      { key: 'incomeTax', label: '所得稅', type: 'number', step: '1' },
+      { key: 'welfare', label: '代繳福利金', type: 'number', step: '1' },
+      { key: 'laborIns', label: '代繳勞保費', type: 'number', step: '1' },
+      { key: 'healthIns', label: '代繳健保費', type: 'number', step: '1' },
+      { key: 'pension', label: '勞退自提', type: 'number', step: '1' },
+      { key: 'companyPension', label: '公司提撥', type: 'number', step: '1' },
+      { key: 'suppHealthIns', label: '補充保費', type: 'number', step: '1' },
+      { key: 'groupIns', label: '團保費', type: 'number', step: '1' },
+      { key: 'trustDeduct', label: '信託扣款', type: 'number', step: '1' },
+      { key: 'otherDeduct', label: '其他', type: 'number', step: '1' },
+      { key: 'memo', label: 'Memo', type: 'text' }
     ]
   },
   '期貨': {
@@ -1785,7 +1817,7 @@ function renderDashboard() {
 
   const rows = state.records.filter(r => {
     if (range === 'active' && r.ar === 1) return false;
-    if (!eqIgnoreCase(sheet, 'income') && isPayslipRecord(r)) return false;
+    if (!eqIgnoreCase(sheet, 'income') && !eqIgnoreCase(sheet, 'Askey') && isPayslipRecord(r)) return false;
     if (String(sheet || '').trim() !== '保險給付' && isInsuranceTabRecord(r)) return false;
     if (invMode === 'exclude' && isInvestmentRecord(r)) return false;
     if (invMode === 'exclude_fidelity' && isFidelityRecord(r)) return false;
@@ -2113,7 +2145,7 @@ function openCashflowDrilldown(periodLabel) {
     }
     let status = '納入統計';
     let included = !isTr && twd !== null;
-    if (!eqIgnoreCase(sheet, 'income') && isPayslipRecord(r)) { status = '薪資明細表(排除)'; included = false; }
+    if (!eqIgnoreCase(sheet, 'income') && !eqIgnoreCase(sheet, 'Askey') && isPayslipRecord(r)) { status = '薪資明細表(排除)'; included = false; }
     else if (String(sheet || '').trim() !== '保險給付' && isInsuranceTabRecord(r)) { status = '保險理賠表(排除)'; included = false; }
     else if (isTr) { status = isAutoTr ? (AUTO_TRANSFER_ACCT_RE.test(String(r.t || '')) ? '自動內轉-e財庫(排除)' : (AUTO_TRANSFER_REIMBURSE_RE.test(String(r.t || '')) && r.a > 0 ? '自動排除-代刷/代付回款' : '自動內轉-定存(排除)')) : '內部轉帳(排除)'; included = false; }
     else if (invMode === 'exclude' && isInv) { status = '投資(排除)'; included = false; }
@@ -2149,14 +2181,63 @@ const _btnCloseDrill = document.getElementById('btnCloseDrilldown');
 if (_btnCloseDrill) _btnCloseDrill.onclick = () => document.getElementById('cashflowDrilldown')?.classList.add('hidden');
 
 
-// === Payslips Tab (income) ===
+// === Payslips Tab (income + Askey) ===
+const PAYSLIP_DEDUCT_FIELDS = [
+  ['meal', '餐費'],
+  ['leaveDeduct', '請假扣款'],
+  ['incomeTax', '所得稅'],
+  ['welfare', '福利金'],
+  ['laborIns', '勞保費'],
+  ['healthIns', '健保費'],
+  ['pension', '勞退自提'],
+  ['suppHealthIns', '補充保費'],
+  ['groupIns', '團保費'],
+  ['trustDeduct', '信託扣款'],
+  ['otherDeduct', '其他']
+];
+
+function calcPayslipDeduct(ex) {
+  let itemSum = 0, hasItem = false;
+  const parts = [];
+  PAYSLIP_DEDUCT_FIELDS.forEach(([k, label]) => {
+    const raw = ex[k];
+    if (raw !== undefined && raw !== null && String(raw).trim() !== '' && Number.isFinite(Number(raw))) {
+      const val = Number(raw);
+      if (val !== 0) {
+        if (k === 'otherDeduct' && val > 0) {
+          parts.push(`${label} +${fmtNum(val)}`);
+        } else {
+          itemSum += Math.abs(val);
+          hasItem = true;
+          parts.push(`${label} ${fmtNum(Math.abs(val))}`);
+        }
+      }
+    }
+  });
+  if (ex.companyPension !== undefined && ex.companyPension !== null && String(ex.companyPension).trim() !== '' && Number(ex.companyPension) !== 0) {
+    parts.push(`公提 ${fmtNum(Math.abs(Number(ex.companyPension)))}`);
+  }
+  const manualRaw = ex.deduct;
+  const hasManual = manualRaw !== undefined && manualRaw !== null && String(manualRaw).trim() !== '' && Number.isFinite(Number(manualRaw));
+  const total = hasManual ? Math.abs(Number(manualRaw)) : (hasItem ? itemSum : null);
+  const memoStr = ex.memo ? String(ex.memo).trim() : (ex.note ? String(ex.note).trim() : '');
+  if (memoStr) parts.push(`Memo: ${memoStr}`);
+  return { total, summary: parts.join(' / ') };
+}
+
 function getPayslipRecords() {
   const q = (document.getElementById('psSearch')?.value || '').trim().toLowerCase();
+  const srcFilter = document.getElementById('psSource')?.value || '';
   const yr = document.getElementById('psYear')?.value || '';
   return state.records
     .filter(r => isPayslipRecord(r))
+    .filter(r => !srcFilter || eqIgnoreCase(String(r.s || '').trim(), srcFilter))
     .filter(r => !yr || String(r.y || (r.d || '').slice(0, 4)) === yr)
-    .filter(r => !q || (`${r.d || ''} ${r.t || ''} ${r.c || ''} ${r.tag || ''}`.toLowerCase().includes(q)))
+    .filter(r => {
+      if (!q) return true;
+      const ex = r.extra || {};
+      return `${r.d || ''} ${r.s || ''} ${r.t || ''} ${r.c || ''} ${ex.memo || ''} ${ex.note || ''}`.toLowerCase().includes(q);
+    })
     .sort((a, b) => String(b.d || '').localeCompare(String(a.d || '')));
 }
 
@@ -2169,35 +2250,6 @@ function renderPayslips() {
     if (yrs.includes(Number(curYr)) || yrs.includes(curYr)) yrSel.value = curYr;
   }
   const rows = getPayslipRecords();
-  const PAYSLIP_DEDUCT_FIELDS = [
-    ['laborIns', '勞保'],
-    ['healthIns', '健保'],
-    ['incomeTax', '所得稅'],
-    ['pension', '勞退自提'],
-    ['welfare', '福利金/團保'],
-    ['otherDeduct', '其他']
-  ];
-  const calcPayslipDeduct = (ex) => {
-    let itemSum = 0, hasItem = false;
-    const parts = [];
-    PAYSLIP_DEDUCT_FIELDS.forEach(([k, label]) => {
-      const raw = ex[k];
-      if (raw !== undefined && raw !== null && String(raw).trim() !== '' && Number.isFinite(Number(raw))) {
-        const val = Math.abs(Number(raw));
-        if (val > 0) {
-          itemSum += val;
-          hasItem = true;
-          parts.push(`${label} ${fmtNum(val)}`);
-        }
-      }
-    });
-    const manualRaw = ex.deduct;
-    const hasManual = manualRaw !== undefined && manualRaw !== null && String(manualRaw).trim() !== '' && Number.isFinite(Number(manualRaw));
-    const total = hasManual ? Math.abs(Number(manualRaw)) : (hasItem ? itemSum : null);
-    if (ex.deductNote && String(ex.deductNote).trim()) parts.push(String(ex.deductNote).trim());
-    return { total, summary: parts.join(' / ') };
-  };
-
   let sumGross = 0, sumDeduct = 0, sumBonus = 0;
   rows.forEach(r => {
     const ex = r.extra || {};
@@ -2220,27 +2272,29 @@ function renderPayslips() {
   if (bEl) bEl.textContent = fmtNum(sumBonus);
 
   const hint = document.getElementById('psTableHint');
-  if (hint) hint.textContent = `共 ${rows.length} 筆（不計入統計總覽）`;
+  if (hint) hint.textContent = `共 ${rows.length} 筆（income + Askey，不計入統計總覽）`;
 
   const body = document.getElementById('payslipsBody');
   if (!body) return;
   if (!rows.length) {
-    body.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:20px;">目前篩選條件下沒有薪資明細紀錄。</td></tr>';
+    body.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:20px;">目前篩選條件下沒有薪資明細紀錄。</td></tr>';
     return;
   }
   body.innerHTML = rows.map(r => {
     const ex = r.extra || {};
     const dedInfo = calcPayslipDeduct(ex);
     const fmtOpt = v => (v !== undefined && v !== null && String(v).trim() !== '' && Number.isFinite(Number(v))) ? fmtNum(Number(v)) : '-';
+    const displayAmt = (ex.netPay !== undefined && ex.netPay !== null && String(ex.netPay).trim() !== '') ? fmtOpt(ex.netPay) : (typeof r.a === 'number' ? fmtNum(r.a) : '-');
     return `
       <tr>
         <td style="white-space:nowrap;">${escapeHtml(r.d || '')}</td>
+        <td style="white-space:nowrap;"><span class="badge">${escapeHtml(r.s || '')}</span></td>
         <td><strong>${escapeHtml(r.t || '')}</strong></td>
-        <td style="text-align:right;" class="pos">${typeof r.a === 'number' ? fmtNum(r.a) : '-'}</td>
+        <td style="text-align:right;" class="pos">${displayAmt}</td>
         <td style="text-align:right;">${fmtOpt(ex.taxable)}</td>
         <td style="text-align:right;">${fmtOpt(ex.gross)}</td>
         <td style="text-align:right;" class="neg">${dedInfo.total !== null ? fmtNum(dedInfo.total) : '-'}</td>
-        <td style="font-size:12px;color:var(--muted);max-width:260px;">${dedInfo.summary ? escapeHtml(dedInfo.summary) : '-'}</td>
+        <td style="font-size:12px;color:var(--muted);max-width:300px;">${dedInfo.summary ? escapeHtml(dedInfo.summary) : '-'}</td>
         <td style="text-align:right;" class="pos">${fmtOpt(ex.bonus)}</td>
         <td style="white-space:nowrap;">
           <button class="btn btn-outline btn-sm" onclick="copyPayslip(${r.id})">複製</button>
@@ -2266,22 +2320,23 @@ window.copyPayslip = (id) => {
   const allPs = state.records.filter(isPayslipRecord).sort((a, b) => String(b.d || '').localeCompare(String(a.d || '')));
   const src = (id !== undefined && id !== null) ? state.records.find(x => x.id === id) : allPs[0];
   if (!src) {
-    alert('目前沒有可供複製的薪資明細紀錄，請先匯入歷史資料。');
+    alert('目前沒有可供複製的薪資明細紀錄，請先點「匯入補齊明細」。');
     return;
   }
+  const targetSheet = src.s || 'income';
   populateFilters();
-  document.getElementById('modalTitle').textContent = '複製並新增薪資明細';
+  document.getElementById('modalTitle').textContent = `複製並新增薪資明細 (${targetSheet})`;
   document.getElementById('editId').value = '';
   document.getElementById('mDate').value = addOneMonthIso(src.d);
   const sel = document.getElementById('mSheetSelect');
   const customInput = document.getElementById('mSheetCustom');
   if (sel) {
-    if ([...sel.options].some(o => o.value === 'income')) {
-      sel.value = 'income';
+    if ([...sel.options].some(o => o.value === targetSheet)) {
+      sel.value = targetSheet;
       if (customInput) customInput.classList.add('hidden');
     } else {
       sel.value = '__CUSTOM__';
-      if (customInput) { customInput.value = 'income'; customInput.classList.remove('hidden'); }
+      if (customInput) { customInput.value = targetSheet; customInput.classList.remove('hidden'); }
     }
   }
   ensureCatOption(src.c || '薪資收入');
@@ -2291,17 +2346,136 @@ window.copyPayslip = (id) => {
   document.getElementById('mCur').value = src.cur || 'TWD';
   document.getElementById('mTag').value = src.tag || '';
   document.getElementById('mTransfer').checked = false;
-  renderDynamicTabFields('income', { ...(src.extra || {}) }, false);
+  renderDynamicTabFields(targetSheet, { ...(src.extra || {}) }, false);
   document.getElementById('recordModal').classList.remove('hidden');
 };
 
-['psSearch', 'psYear'].forEach(id => {
+function parseExcelPayslipSheets(wb) {
+  const fmtDt = (v) => {
+    if (v instanceof Date && !isNaN(v)) {
+      const y = v.getFullYear(), m = String(v.getMonth() + 1).padStart(2, '0'), d = String(v.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+    if (typeof v === 'number' && v > 20000 && v < 70000) {
+      const dt = new Date(Math.round((v - 25569) * 86400 * 1000));
+      return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+    }
+    const s = String(v || '').trim();
+    const m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : null;
+  };
+  const toN = (v) => {
+    if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
+    if (typeof v === 'number') return Number.isFinite(v) ? (Number.isInteger(v) ? v : Math.round(v * 100) / 100) : null;
+    const s = String(v).replace(/[,$\s]/g, '');
+    if (!s) return null;
+    const n = Number(s);
+    return Number.isFinite(n) ? (Number.isInteger(n) ? n : Math.round(n * 100) / 100) : null;
+  };
+  const out = [];
+  if (wb.SheetNames.includes('income')) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets['income'], { header: 1, raw: true, defval: null });
+    for (let i = 1; i < rows.length && i < 77; i++) {
+      const r = rows[i] || [];
+      const d = fmtDt(r[0]);
+      const t = String(r[1] || '').trim();
+      if (!d) continue;
+      const ex = {};
+      [['taxable',2],['gross',3],['trustBonus',4],['deduct',5],['netPay',6],['bonus',7],['meal',8],['leaveDeduct',9],['incomeTax',10],['welfare',11],['laborIns',12],['healthIns',13],['pension',14],['companyPension',15],['suppHealthIns',16],['groupIns',17],['trustDeduct',18]].forEach(([k,idx])=>{
+        const nv = toN(r[idx]); if (nv !== null) ex[k] = nv;
+      });
+      const c19n = toN(r[19]); if (c19n !== null) ex.otherDeduct = c19n;
+      const memos = [];
+      if (r[19] != null && c19n === null && String(r[19]).trim()) memos.push(String(r[19]).trim());
+      if (r[20] != null && String(r[20]).trim()) memos.push(String(r[20]).trim());
+      if (r[21] != null && String(r[21]).trim()) memos.push(String(r[21]).trim());
+      if (memos.length) ex.memo = memos.join(' / ');
+      const a = ex.netPay ?? ex.gross ?? ex.taxable ?? null;
+      out.push({ d, y: Number(d.slice(0,4)), s: 'income', c: '薪資收入', t, a, cur: 'TWD', tag: '薪資/利息', tr: 0, ar: Number(d.slice(0,4)) < 2023 ? 1 : 0, extra: ex });
+    }
+  }
+  if (wb.SheetNames.includes('Askey')) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets['Askey'], { header: 1, raw: true, defval: null });
+    for (let i = 104; i < rows.length && i < 174; i++) {
+      const r = rows[i] || [];
+      const d = fmtDt(r[0]);
+      const t = String(r[1] || '').trim();
+      if (!d) continue;
+      if (String(r[7] || '').includes('請假扣款') || String(r[8] || '').includes('代繳勞保')) continue;
+      const ex = {};
+      [['gross',2],['netPay',3],['taxable',4],['pension',5],['leaveDeduct',7],['laborIns',8],['healthIns',9],['welfare',10],['suppHealthIns',11],['incomeTax',12],['companyPension',13],['groupIns',14]].forEach(([k,idx])=>{
+        const nv = toN(r[idx]); if (nv !== null) ex[k] = nv;
+      });
+      const ded = toN(r[15]) ?? toN(r[16]); if (ded !== null) ex.deduct = ded;
+      if (r[6] != null && String(r[6]).trim()) ex.memo = String(r[6]).trim();
+      const a = ex.netPay ?? ex.gross ?? ex.taxable ?? null;
+      out.push({ d, y: Number(d.slice(0,4)), s: 'Askey', c: '薪資收入', t, a, cur: 'TWD', tag: '薪資/利息', tr: 0, ar: Number(d.slice(0,4)) < 2023 ? 1 : 0, extra: ex });
+    }
+  }
+  return out;
+}
+
+function mergePayslipRecords(incoming) {
+  let updated = 0, added = 0;
+  let nextId = Math.max(0, ...state.records.map(x => x.id || 0)) + 1;
+  const norm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, '');
+  incoming.forEach(item => {
+    if (!item || !item.d || !item.s) return;
+    let target = state.records.find(r => eqIgnoreCase(String(r.s || '').trim(), item.s) && r.d === item.d && norm(r.t) === norm(item.t));
+    if (!target) {
+      const sameDate = state.records.filter(r => eqIgnoreCase(String(r.s || '').trim(), item.s) && r.d === item.d);
+      if (sameDate.length === 1) target = sameDate[0];
+    }
+    if (target) {
+      target.extra = { ...(target.extra || {}), ...(item.extra || {}) };
+      if (item.a !== null && item.a !== undefined && (target.a === null || target.a === undefined)) target.a = item.a;
+      updated++;
+    } else {
+      state.records.push({ ...item, id: nextId++ });
+      added++;
+    }
+  });
+  return { updated, added };
+}
+
+['psSearch', 'psSource', 'psYear'].forEach(id => {
   const el = document.getElementById(id);
   if (el) el.oninput = renderPayslips;
 });
 
 const _btnCopyPs = document.getElementById('btnCopyLastPayslip');
 if (_btnCopyPs) _btnCopyPs.onclick = () => copyPayslip(null);
+
+const _btnImpPs = document.getElementById('btnImportPayslipDetails');
+const _inpImpPs = document.getElementById('psImportFile');
+if (_btnImpPs && _inpImpPs) {
+  _btnImpPs.onclick = () => _inpImpPs.click();
+  _inpImpPs.onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      let incoming = [];
+      if (file.name.toLowerCase().endsWith('.json')) {
+        incoming = JSON.parse(await file.text());
+        if (!Array.isArray(incoming)) throw new Error('JSON 格式錯誤（需為陣列）');
+      } else {
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+        incoming = parseExcelPayslipSheets(wb);
+      }
+      if (!incoming.length) { alert('檔案中找不到可匯入的 income / Askey 薪資明細。'); return; }
+      const { updated, added } = mergePayslipRecords(incoming);
+      await persistVault();
+      populateFilters();
+      renderRecords(); renderDashboard(); renderPayslips();
+      alert(`薪資明細補齊完成！\n更新既有紀錄：${updated} 筆\n新增紀錄：${added} 筆`);
+    } catch (err) {
+      alert('匯入失敗：' + (err.message || err));
+    } finally {
+      e.target.value = '';
+    }
+  };
+}
 
 const _btnExpPs = document.getElementById('btnExportPayslipsXlsx');
 if (_btnExpPs) {
@@ -2312,24 +2486,31 @@ if (_btnExpPs) {
       const ex = r.extra || {};
       return {
         '日期': r.d || '',
+        '來源': r.s || '',
         '項目/期間': r.t || '',
-        '表列金額(TWD)': typeof r.a === 'number' ? r.a : '',
         '應稅薪資': ex.taxable ?? '',
-        '應發金額': ex.gross ?? '',
-        '實發金額': ex.netPay ?? '',
-        '扣款-勞保費': ex.laborIns ?? '',
-        '扣款-健保費': ex.healthIns ?? '',
-        '扣款-所得稅預扣': ex.incomeTax ?? '',
-        '扣款-勞退自提': ex.pension ?? '',
-        '扣款-福利金/團保': ex.welfare ?? '',
-        '扣款-其他': ex.otherDeduct ?? '',
-        '扣款合計': ex.deduct ?? '',
-        '扣款明細備註': ex.deductNote ?? '',
-        '獎金': ex.bonus ?? ''
+        '應發/稅前金額': ex.gross ?? '',
+        '信託公提獎勵金': ex.trustBonus ?? '',
+        '扣款金額': ex.deduct ?? '',
+        '實領': ex.netPay ?? r.a ?? '',
+        '獎金': ex.bonus ?? '',
+        '餐費': ex.meal ?? '',
+        '請假扣款': ex.leaveDeduct ?? '',
+        '所得稅': ex.incomeTax ?? '',
+        '福利金': ex.welfare ?? '',
+        '勞保費': ex.laborIns ?? '',
+        '健保費': ex.healthIns ?? '',
+        '勞退自提': ex.pension ?? '',
+        '公司提撥': ex.companyPension ?? '',
+        '補充保費': ex.suppHealthIns ?? '',
+        '團保費用': ex.groupIns ?? '',
+        '信託扣款': ex.trustDeduct ?? '',
+        '其他': ex.otherDeduct ?? '',
+        'Memo': ex.memo ?? ex.note ?? ''
       };
     });
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), '薪資明細');
-    XLSX.writeFile(wb, 'Finance_Payslips.xlsx');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), '薪資明細_income_Askey');
+    XLSX.writeFile(wb, 'Finance_Payslips_Merged.xlsx');
   };
 }
 
@@ -2495,7 +2676,8 @@ function isInvestmentRecord(r) {
 }
 
 function isPayslipRecord(r) {
-  return !!(r && eqIgnoreCase(String(r.s || '').trim(), 'income'));
+  const s = String((r && r.s) || '').trim();
+  return !!(r && (eqIgnoreCase(s, 'income') || eqIgnoreCase(s, 'Askey')));
 }
 
 function isInsuranceTabRecord(r) {
