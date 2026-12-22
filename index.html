@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v22</title>
+<title>個人理財規劃管理系統 v23</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v22</h2>
+      <h2>💰 理財管理 v23</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -246,8 +246,9 @@
 
       <div class="card">
         <div class="card-title">
-          <span>📋 每月 / 每年 淨收入與支出明細</span>
+          <span>📋 每週 / 每月 / 每年 淨收入與支出明細</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" id="btnCashWeekly">按週明細（一～日）</button>
             <button type="button" class="btn btn-primary btn-sm" id="btnCashMonthly">按月明細</button>
             <button type="button" class="btn btn-outline btn-sm" id="btnCashYearly">按年明細</button>
             <button type="button" class="btn btn-outline btn-sm" id="btnExportCashflowXlsx">📥 匯出收支表 .xlsx</button>
@@ -1026,6 +1027,7 @@ let currentPage = 1;
 const PAGE_SIZE = 30;
 let chartYearObj = null, chartTagObj = null, chartMonthObj = null, chartStocksObj = null, chartStockYearObj = null;
 let cashflowViewMode = 'monthly';
+let lastCashflowWeekly = [];
 let lastCashflowMonthly = [];
 let lastCashflowYearly = [];
 let lastAISubset = [];
@@ -1525,20 +1527,23 @@ document.getElementById('dashJpyRate').onchange = async e => {
   const el = document.getElementById(id);
   if (el) el.onchange = renderDashboard;
 });
-document.getElementById('btnCashMonthly').onclick = () => {
-  cashflowViewMode = 'monthly';
-  document.getElementById('btnCashMonthly').className = 'btn btn-primary btn-sm';
-  document.getElementById('btnCashYearly').className = 'btn btn-outline btn-sm';
+function setCashflowViewMode(mode) {
+  cashflowViewMode = mode;
+  document.getElementById('btnCashWeekly').className = 'btn btn-sm ' + (mode === 'weekly' ? 'btn-primary' : 'btn-outline');
+  document.getElementById('btnCashMonthly').className = 'btn btn-sm ' + (mode === 'monthly' ? 'btn-primary' : 'btn-outline');
+  document.getElementById('btnCashYearly').className = 'btn btn-sm ' + (mode === 'yearly' ? 'btn-primary' : 'btn-outline');
   renderCashflowTable();
-};
-document.getElementById('btnCashYearly').onclick = () => {
-  cashflowViewMode = 'yearly';
-  document.getElementById('btnCashYearly').className = 'btn btn-primary btn-sm';
-  document.getElementById('btnCashMonthly').className = 'btn btn-outline btn-sm';
-  renderCashflowTable();
-};
+}
+document.getElementById('btnCashWeekly').onclick = () => setCashflowViewMode('weekly');
+document.getElementById('btnCashMonthly').onclick = () => setCashflowViewMode('monthly');
+document.getElementById('btnCashYearly').onclick = () => setCashflowViewMode('yearly');
 document.getElementById('btnExportCashflowXlsx').onclick = () => {
   const wb = XLSX.utils.book_new();
+  const wsW = XLSX.utils.json_to_sheet(lastCashflowWeekly.map(x => ({
+    '週次(一～日)': x.period, '筆數': x.cnt, '總收入(TWD)': Math.round(x.i),
+    '總支出(TWD)': Math.round(x.e), '淨收入/支出(TWD)': Math.round(x.net),
+    '淨儲蓄率(%)': x.rate !== null ? Number(x.rate.toFixed(1)) : ''
+  })));
   const wsM = XLSX.utils.json_to_sheet(lastCashflowMonthly.map(x => ({
     '月份': x.period, '筆數': x.cnt, '總收入(TWD)': Math.round(x.i),
     '總支出(TWD)': Math.round(x.e), '淨收入/支出(TWD)': Math.round(x.net),
@@ -1549,10 +1554,24 @@ document.getElementById('btnExportCashflowXlsx').onclick = () => {
     '總支出(TWD)': Math.round(x.e), '淨收入/支出(TWD)': Math.round(x.net),
     '淨儲蓄率(%)': x.rate !== null ? Number(x.rate.toFixed(1)) : ''
   })));
+  XLSX.utils.book_append_sheet(wb, wsW, '每週收支淨額');
   XLSX.utils.book_append_sheet(wb, wsM, '每月收支淨額');
   XLSX.utils.book_append_sheet(wb, wsY, '每年收支淨額');
   XLSX.writeFile(wb, 'Finance_Cashflow_Summary.xlsx');
 };
+function getMondayWeekBounds(dateStr) {
+  const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  const dt = new Date(Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10)));
+  const day = dt.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+  const diffToMon = (day + 6) % 7;
+  const mon = new Date(dt.getTime() - diffToMon * 86400000);
+  const sun = new Date(mon.getTime() + 6 * 86400000);
+  const fmt = d => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+  const monStr = fmt(mon);
+  const sunStr = fmt(sun);
+  return { key: monStr, label: `${monStr} ~ ${sunStr}` };
+}
 function renderDashboard() {
   const range = document.getElementById('dashRange').value;
   const sheet = document.getElementById('dashSheet') ? document.getElementById('dashSheet').value : '';
@@ -1582,6 +1601,7 @@ function renderDashboard() {
   let jpyInc = 0, jpyExp = 0, jpyNet = 0, jpyCnt = 0;
   const byYear = {};
   const byMonth = {};
+  const byWeek = {};
   const byTag = {};
 
   rows.forEach(r => {
@@ -1612,6 +1632,12 @@ function renderDashboard() {
       byMonth[ym] = byMonth[ym] || { i: 0, e: 0, cnt: 0 };
       byMonth[ym].cnt++;
       if (amtTwd >= 0) byMonth[ym].i += amtTwd; else byMonth[ym].e += Math.abs(amtTwd);
+    }
+    const wk = getMondayWeekBounds(r.d);
+    if (wk) {
+      byWeek[wk.key] = byWeek[wk.key] || { label: wk.label, i: 0, e: 0, cnt: 0 };
+      byWeek[wk.key].cnt++;
+      if (amtTwd >= 0) byWeek[wk.key].i += amtTwd; else byWeek[wk.key].e += Math.abs(amtTwd);
     }
     if (amtTwd < 0) {
       const tg = r.tag || '其他/未分類';
@@ -1709,6 +1735,11 @@ function renderDashboard() {
     });
   }
 
+  lastCashflowWeekly = Object.keys(byWeek).sort().reverse().map(k => {
+    const obj = byWeek[k];
+    const netVal = obj.i - obj.e;
+    return { period: obj.label, cnt: obj.cnt, i: obj.i, e: obj.e, net: netVal, rate: obj.i > 0 ? (netVal / obj.i * 100) : null };
+  });
   lastCashflowMonthly = [...dispMonths].reverse().map(ym => {
     const obj = byMonth[ym] || { i: 0, e: 0, cnt: 0 };
     const netVal = obj.i - obj.e;
@@ -1725,7 +1756,7 @@ function renderDashboard() {
 function renderCashflowTable() {
   const body = document.getElementById('cashflowTableBody');
   if (!body) return;
-  const rows = cashflowViewMode === 'yearly' ? lastCashflowYearly : lastCashflowMonthly;
+  const rows = cashflowViewMode === 'yearly' ? lastCashflowYearly : (cashflowViewMode === 'weekly' ? lastCashflowWeekly : lastCashflowMonthly);
   if (!rows.length) {
     body.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:16px;">目前篩選條件下沒有收支資料。</td></tr>';
     return;
@@ -2214,76 +2245,118 @@ function parseNaturalLanguageQuery(raw) {
   let rest = String(raw || '').trim();
   let year = null;
   let month = null;
+  let dateStart = '';
+  let dateEnd = '';
   let dateLabel = '';
 
-  // 1. YYYY-MM or YYYY/MM
-  let m = rest.match(/(20\d{2})[-\/](\d{1,2})/);
-  if (m) {
-    year = parseInt(m[1], 10);
-    month = parseInt(m[2], 10);
+  // 0. Explicit date range (e.g. 從11/7到12/1, 2026-11-07~2026-12-01, 11月7日到12月1日)
+  const rangeRe = /(?:從|自)?\s*(?:(20\d{2})\s*[-\/年]\s*)?(\d{1,2})\s*[-\/月]\s*(\d{1,2})\s*日?\s*(?:到|至|~|～|—|–|-)\s*(?:(20\d{2})\s*[-\/年]\s*)?(\d{1,2})\s*[-\/月]\s*(\d{1,2})\s*日?/;
+  const rm = rest.match(rangeRe);
+  if (rm) {
+    const curMonth = new Date().getMonth() + 1;
+    const sm = parseInt(rm[2], 10);
+    const sd = parseInt(rm[3], 10);
+    const em = parseInt(rm[5], 10);
+    const ed = parseInt(rm[6], 10);
+    let sy = rm[1] ? parseInt(rm[1], 10) : null;
+    let ey = rm[4] ? parseInt(rm[4], 10) : null;
+    if (sy && !ey) ey = (sm > em) ? sy + 1 : sy;
+    else if (!sy && ey) sy = (sm > em) ? ey - 1 : ey;
+    else if (!sy && !ey) {
+      if (sm > em) {
+        sy = (sm > curMonth) ? curYear - 1 : curYear;
+        ey = sy + 1;
+      } else {
+        sy = curYear;
+        ey = curYear;
+      }
+    }
+    const pad2 = n => String(n).padStart(2, '0');
+    dateStart = `${sy}-${pad2(sm)}-${pad2(sd)}`;
+    dateEnd = `${ey}-${pad2(em)}-${pad2(ed)}`;
+    if (dateStart > dateEnd) {
+      const tmp = dateStart; dateStart = dateEnd; dateEnd = tmp;
+    }
+    dateLabel = `${dateStart} ~ ${dateEnd}`;
+    rest = rest.replace(rangeRe, ' ');
+    // When an explicit date range is given, strip standalone month/bill-month labels like "12月分帳單" / "12月帳單"
+    rest = rest.replace(/(?:20\d{2}\s*年\s*)?(?:十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月(?:份|分)?(?:帳單|對帳單)?/g, ' ');
   }
-  rest = rest.replace(/(20\d{2})[-\/](\d{1,2})/g, ' ');
 
-  // 2. YYYY年(一~十二 / 1~12)月
-  if (!year) {
-    m = rest.match(/(20\d{2})\s*年\s*(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月/);
+  // 1. YYYY-MM or YYYY/MM
+  if (!dateStart) {
+    let m = rest.match(/(20\d{2})[-\/](\d{1,2})/);
     if (m) {
       year = parseInt(m[1], 10);
-      month = parseZhMonth(m[2]);
+      month = parseInt(m[2], 10);
     }
-  }
-  rest = rest.replace(/(20\d{2})\s*年\s*(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月/g, ' ');
+    rest = rest.replace(/(20\d{2})[-\/](\d{1,2})/g, ' ');
 
-  // 3. 今年 / 去年 / 前年 (+ optional month)
-  if (!year) {
-    m = rest.match(/(今年|去年|前年)(?:\s*(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月)?/);
-    if (m) {
-      year = m[1] === '今年' ? curYear : (m[1] === '去年' ? curYear - 1 : curYear - 2);
-      if (m[2]) month = parseZhMonth(m[2]);
+    // 2. YYYY年(一~十二 / 1~12)月
+    if (!year) {
+      m = rest.match(/(20\d{2})\s*年\s*(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月/);
+      if (m) {
+        year = parseInt(m[1], 10);
+        month = parseZhMonth(m[2]);
+      }
     }
-  }
-  rest = rest.replace(/(今年|去年|前年)(?:\s*(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月)?/g, ' ');
+    rest = rest.replace(/(20\d{2})\s*年\s*(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月/g, ' ');
 
-  // 4. Standalone YYYY年 or YYYY
-  if (!year) {
-    m = rest.match(/(20\d{2})\s*年?/);
-    if (m) year = parseInt(m[1], 10);
-  }
-  rest = rest.replace(/(20\d{2})\s*年?/g, ' ');
+    // 3. 今年 / 去年 / 前年 (+ optional month)
+    if (!year) {
+      m = rest.match(/(今年|去年|前年)(?:\s*(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月)?/);
+      if (m) {
+        year = m[1] === '今年' ? curYear : (m[1] === '去年' ? curYear - 1 : curYear - 2);
+        if (m[2]) month = parseZhMonth(m[2]);
+      }
+    }
+    rest = rest.replace(/(今年|去年|前年)(?:\s*(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月)?/g, ' ');
 
-  // 5. Standalone month (e.g. 五月 / 5月)
-  if (!month) {
-    m = rest.match(/(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月/);
-    if (m) month = parseZhMonth(m[1]);
+    // 4. Standalone YYYY年 or YYYY
+    if (!year) {
+      m = rest.match(/(20\d{2})\s*年?/);
+      if (m) year = parseInt(m[1], 10);
+    }
+    rest = rest.replace(/(20\d{2})\s*年?/g, ' ');
+
+    // 5. Standalone month (e.g. 五月 / 5月)
+    if (!month) {
+      m = rest.match(/(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月/);
+      if (m) month = parseZhMonth(m[1]);
+    }
+    rest = rest.replace(/(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月/g, ' ');
   }
-  rest = rest.replace(/(十一|十二|[一二三四五六七八九十]|1[0-2]|0?[1-9])\s*月/g, ' ');
 
   let datePrefix = '';
   let monthOnly = '';
-  if (year && month) {
-    datePrefix = `${year}-${String(month).padStart(2, '0')}`;
-    dateLabel = `${year} 年 ${month} 月 (${datePrefix})`;
-  } else if (year) {
-    datePrefix = `${year}`;
-    dateLabel = `${year} 年`;
-  } else if (month) {
-    monthOnly = `-${String(month).padStart(2, '0')}-`;
-    dateLabel = `歷年 ${month} 月`;
+  if (!dateStart) {
+    if (year && month) {
+      datePrefix = `${year}-${String(month).padStart(2, '0')}`;
+      dateLabel = `${year} 年 ${month} 月 (${datePrefix})`;
+    } else if (year) {
+      datePrefix = `${year}`;
+      dateLabel = `${year} 年`;
+    } else if (month) {
+      monthOnly = `-${String(month).padStart(2, '0')}-`;
+      dateLabel = `歷年 ${month} 月`;
+    }
   }
 
   // Strip common analytical / question stopwords & punctuation
   let cleaned = rest
     .replace(/[。，、？！?!,.;；:：「」『』（）()\[\]"']/g, ' ')
-    .replace(/為什麼|為何|分析|幫我|請問|想知道|告訴我|查一下|統計|整理|列出|計算|看看|大於|小於|高於|低於|超過|比較|原因|狀況|情形|趨勢|明細|總額|合計|總共|多少錢|多少|哪些|哪裡|什麼|怎麼|會這樣|花最多|花費最多|最多|最少|最貴|最高|最大|前幾大|排行|排行榜|排名|花在哪|花在|主要|項目|支出|收入|花費|開銷|消費|淨額|淨收支|結餘|的|了|嗎|呢|是|有|跟|和|與|在|中|裡/g, ' ')
+    .replace(/為什麼|為何|分析|幫我|請問|想知道|告訴我|查一下|統計|整理|列出|計算|看看|大於|小於|高於|低於|超過|比較|原因|狀況|情形|趨勢|明細|總額|合計|總共|多少錢|多少|哪些|哪裡|什麼|怎麼|會這樣|花最多|花費最多|最多|最少|最貴|最高|最大|前幾大|排行|排行榜|排名|花在哪|花在|主要|項目|支出|收入|花費|開銷|消費|淨額|淨收支|結餘|分帳單|份帳單|對帳單|帳單|期間|從|到|至|的|了|嗎|呢|是|有|跟|和|與|在|中|裡/g, ' ')
     .trim();
 
   const kws = cleaned.toLowerCase().split(/\s+/).filter(k => k.length > 0);
-  return { raw, year, month, datePrefix, monthOnly, dateLabel, kws, fellBackToPeriod: false };
+  return { raw, year, month, dateStart, dateEnd, datePrefix, monthOnly, dateLabel, kws, fellBackToPeriod: false };
 }
 
 function getAIAnalysisRecords(parsed) {
   const byDate = state.records.filter(r => {
-    if (parsed.datePrefix) {
+    if (parsed.dateStart && parsed.dateEnd) {
+      return !!(r.d && String(r.d) >= parsed.dateStart && String(r.d) <= parsed.dateEnd);
+    } else if (parsed.datePrefix) {
       return !!(r.d && String(r.d).startsWith(parsed.datePrefix));
     } else if (parsed.monthOnly) {
       return !!(r.d && String(r.d).includes(parsed.monthOnly));
@@ -2298,7 +2371,7 @@ function getAIAnalysisRecords(parsed) {
       return parsed.kws.some(k => text.includes(k));
     });
     // Fallback: if a specific date period was detected but extra words yielded 0 hits, show the whole period
-    if (byKw.length === 0 && (parsed.datePrefix || parsed.monthOnly)) {
+    if (byKw.length === 0 && (parsed.dateStart || parsed.datePrefix || parsed.monthOnly)) {
       parsed.fellBackToPeriod = true;
       return byDate.sort(compareDateDesc);
     }
