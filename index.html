@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v23</title>
+<title>個人理財規劃管理系統 v24</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v23</h2>
+      <h2>💰 理財管理 v24</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -159,7 +159,7 @@
   <div class="container">
     <div class="tabs">
       <button class="tab-btn active" data-tab="dashboard">📊 統計總覽</button>
-      <button class="tab-btn" data-tab="stocks">📈 股票損益</button>
+      <button class="tab-btn" data-tab="stocks">📈 投資損益</button>
       <button class="tab-btn" data-tab="records">📋 收支明細</button>
       <button class="tab-btn" data-tab="ai">🤖 AI 智慧搜尋</button>
       <button class="tab-btn" data-tab="sync">☁️ 匯入/匯出/同步</button>
@@ -195,6 +195,10 @@
           </select>
           <select id="dashCat" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
             <option value="">全部分類</option>
+          </select>
+          <select id="dashInvMode" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
+            <option value="exclude" selected>投資：不包含投資統計</option>
+            <option value="include">投資：含投資統計</option>
           </select>
           <select id="dashCurMode" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
             <option value="twd_plus_usd">幣別：含 USD / JPY 折合台幣</option>
@@ -287,11 +291,14 @@
     <section id="tab-stocks" class="hidden">
       <div class="card" style="padding:12px 14px;">
         <div class="card-title" style="margin-bottom:10px;">
-          <span>📈 各股票代號獨立損益總表（台股 / 美股 / ETF）</span>
-          <button class="btn btn-outline btn-sm" id="btnExportStocksXlsx">📥 匯出股票損益 .xlsx</button>
+          <span>📈 投資損益總表（股票 / ETF / 基金 / Fidelity / 富邦期貨等）</span>
+          <button class="btn btn-outline btn-sm" id="btnExportStocksXlsx">📥 匯出投資損益 .xlsx</button>
         </div>
         <div class="filters">
-          <input type="text" id="stockSearch" placeholder="搜尋股票代號（如 2330、00687B、IONQ）...">
+          <input type="text" id="stockSearch" placeholder="搜尋股票代號 / 基金 / 帳戶（如 2330、Fidelity、富邦期貨）...">
+          <select id="stockAccount">
+            <option value="all">帳戶：All（全部投資帳戶）</option>
+          </select>
           <select id="stockScope">
             <option value="all">對象：全部（本人＋子女）</option>
             <option value="self">對象：僅本人（排除子女）</option>
@@ -1272,11 +1279,20 @@ function populateFilters() {
     if ([...mYrEl.options].some(o => o.value === curMY)) mYrEl.value = curMY;
   }
 
+  // Populate Investment Account selector
+  const sAcctEl = document.getElementById('stockAccount');
+  if (sAcctEl) {
+    const curSA = sAcctEl.value || 'all';
+    const invAccts = dedupeCaseInsensitive(state.records.filter(isInvestmentRecord).map(getInvestmentAccount)).sort();
+    sAcctEl.innerHTML = '<option value="all">帳戶：All（全部投資帳戶）</option>' + invAccts.map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
+    if ([...sAcctEl.options].some(o => o.value === curSA)) sAcctEl.value = curSA;
+  }
+
   // Populate Stock Year selector
   const sYrEl = document.getElementById('stockYear');
   if (sYrEl) {
     const curSY = sYrEl.value;
-    const stockYears = [...new Set(state.records.filter(r => extractTickerFromRecord(r) && r.y).map(r => r.y))].sort((a,b) => b - a);
+    const stockYears = [...new Set(state.records.filter(r => isInvestmentRecord(r) && r.y).map(r => r.y))].sort((a,b) => b - a);
     sYrEl.innerHTML = '<option value="">年份：全部</option>' + stockYears.map(y => `<option value="${y}">${y} 年</option>`).join('');
     if (curSY && [...sYrEl.options].some(o => o.value === curSY)) sYrEl.value = curSY;
   }
@@ -1534,7 +1550,7 @@ document.getElementById('dashJpyRate').onchange = async e => {
 };
 
 // === Dashboard ===
-['dashRange', 'dashSheet', 'dashCat', 'dashCurMode', 'dashMonthYear', 'dashTrendGran', 'dashTrendSeries'].forEach(id => {
+['dashRange', 'dashSheet', 'dashCat', 'dashInvMode', 'dashCurMode', 'dashMonthYear', 'dashTrendGran', 'dashTrendSeries'].forEach(id => {
   const el = document.getElementById(id);
   if (el) el.onchange = renderDashboard;
 });
@@ -1586,6 +1602,7 @@ function renderDashboard() {
   const range = document.getElementById('dashRange').value;
   const sheet = document.getElementById('dashSheet') ? document.getElementById('dashSheet').value : '';
   const cat = document.getElementById('dashCat').value;
+  const invMode = document.getElementById('dashInvMode') ? document.getElementById('dashInvMode').value : 'exclude';
   const curMode = document.getElementById('dashCurMode') ? document.getElementById('dashCurMode').value : 'twd_plus_usd';
   const usdRate = getUsdRate();
   const jpyRate = getJpyRate();
@@ -1602,6 +1619,7 @@ function renderDashboard() {
 
   const rows = state.records.filter(r => {
     if (range === 'active' && r.ar === 1) return false;
+    if (invMode === 'exclude' && isInvestmentRecord(r)) return false;
     if (sheet && !eqIgnoreCase(r.s, sheet)) return false;
     if (cat && !eqIgnoreCase(r.c, cat)) return false;
     return true;
@@ -1862,7 +1880,7 @@ function renderCashflowTable() {
 
 
 // === Stocks P&L Summary Tab ===
-['stockSearch', 'stockScope', 'stockCur', 'stockRange', 'stockYear', 'stockSort'].forEach(id => {
+['stockSearch', 'stockAccount', 'stockScope', 'stockCur', 'stockRange', 'stockYear', 'stockSort'].forEach(id => {
   const el = document.getElementById(id);
   if (el) el.oninput = renderStocks;
 });
@@ -1874,8 +1892,43 @@ function extractTickerFromRecord(r) {
   return '';
 }
 
+const INV_CAT_RE = /(投資|股票|基金|期貨|美股|台股|證券|證卷|fidelity|firstrade|複委託|etf)/i;
+const INV_SRC_RE = /(投資|股票|基金|期貨|證券|證卷|fidelity|firstrade|複委託|富邦期貨|元大證|凱基證)/i;
+const INV_TAG_RE = /(投資|股票|基金|期貨|配息|股利|etf|股票申購)/i;
+
+function isInvestmentRecord(r) {
+  if (!r) return false;
+  if (extractTickerFromRecord(r)) return true;
+  const c = String(r.c || '');
+  const s = String(r.s || '');
+  const tg = String(r.tag || '');
+  const t = String(r.t || '');
+  if (INV_CAT_RE.test(c)) return true;
+  if (INV_SRC_RE.test(s)) return true;
+  if (INV_TAG_RE.test(tg)) return true;
+  if (/(fidelity|富邦期貨|基金申購|基金贖回|股票申購|股票賣出|股票買進)/i.test(t)) return true;
+  return false;
+}
+
+function getInvestmentAccount(r) {
+  const s = String(r.s || '').trim();
+  if (s) return s;
+  const c = String(r.c || '').trim();
+  if (c) return c;
+  return '其他投資';
+}
+
+function getInvestmentLabel(r) {
+  const tk = extractTickerFromRecord(r);
+  if (tk) return tk;
+  const c = String(r.c || '').trim();
+  if (c && /(基金|期貨|投資損益)/.test(c)) return c;
+  return getInvestmentAccount(r);
+}
+
 function getStockYearlyAggregates() {
   const q = (document.getElementById('stockSearch')?.value || '').trim().toUpperCase();
+  const acctFilter = document.getElementById('stockAccount')?.value || 'all';
   const scope = document.getElementById('stockScope')?.value || 'all';
   const curFilter = document.getElementById('stockCur')?.value || 'all';
   const range = document.getElementById('stockRange')?.value || 'all';
@@ -1884,14 +1937,16 @@ function getStockYearlyAggregates() {
   const yMap = new Map();
   state.records.forEach(r => {
     if (range === 'active' && r.ar === 1) return;
-    const tk = extractTickerFromRecord(r);
-    if (!tk) return;
+    if (!isInvestmentRecord(r)) return;
+    const acct = getInvestmentAccount(r);
+    if (acctFilter !== 'all' && !eqIgnoreCase(acct, acctFilter)) return;
+    const tk = getInvestmentLabel(r);
     const isKids = (r.c === '子女') || !!(r.extra && r.extra.isKids);
     if (scope === 'self' && isKids) return;
     if (scope === 'kids' && !isKids) return;
     const cur = r.cur || 'TWD';
     if (curFilter !== 'all' && cur !== curFilter) return;
-    if (q && !tk.includes(q)) return;
+    if (q && !(`${tk} ${acct} ${r.t || ''}`.toUpperCase().includes(q))) return;
     if (!r.y) return;
 
     const yr = Number(r.y);
@@ -1921,6 +1976,7 @@ function getStockYearlyAggregates() {
 
 function getStockAggregates() {
   const q = (document.getElementById('stockSearch')?.value || '').trim().toUpperCase();
+  const acctFilter = document.getElementById('stockAccount')?.value || 'all';
   const scope = document.getElementById('stockScope')?.value || 'all';
   const curFilter = document.getElementById('stockCur')?.value || 'all';
   const range = document.getElementById('stockRange')?.value || 'all';
@@ -1932,14 +1988,16 @@ function getStockAggregates() {
   state.records.forEach(r => {
     if (range === 'active' && r.ar === 1) return;
     if (yrFilter && String(r.y) !== yrFilter) return;
-    const tk = extractTickerFromRecord(r);
-    if (!tk) return;
+    if (!isInvestmentRecord(r)) return;
+    const acct = getInvestmentAccount(r);
+    if (acctFilter !== 'all' && !eqIgnoreCase(acct, acctFilter)) return;
+    const tk = getInvestmentLabel(r);
     const isKids = (r.c === '子女') || !!(r.extra && r.extra.isKids);
     if (scope === 'self' && isKids) return;
     if (scope === 'kids' && !isKids) return;
     const cur = r.cur || 'TWD';
     if (curFilter !== 'all' && cur !== curFilter) return;
-    if (q && !tk.includes(q)) return;
+    if (q && !(`${tk} ${acct} ${r.t || ''}`.toUpperCase().includes(q))) return;
 
     const key = `${tk}||${cur}`;
     if (!map.has(key)) {
@@ -2138,9 +2196,9 @@ document.getElementById('btnExportStocksXlsx').onclick = () => {
     '已實現損益(折台)': Math.round(x.pnlTwd), '累積配息(折台)': Math.round(x.divTwd),
     '年度總收益(損益+配息)': Math.round(x.totalReturnTwd), '現金流淨額(折台)': Math.round(x.cashNetTwd)
   }));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), '股票損益總表');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(yData), '年度股票收益');
-  XLSX.writeFile(wb, 'Finance_Stocks_Summary.xlsx');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), '投資損益總表');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(yData), '年度投資收益');
+  XLSX.writeFile(wb, 'Finance_Investments_Summary.xlsx');
 };
 
 // === Records Table & CRUD ===
