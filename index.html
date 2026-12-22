@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v26</title>
+<title>個人理財規劃管理系統 v27</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v26</h2>
+      <h2>💰 理財管理 v27</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -199,7 +199,9 @@
           <select id="dashInvMode" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
             <option value="exclude" selected>投資：不含投資統計（預設）</option>
             <option value="include">投資：含所有投資統計</option>
+            <option value="exclude_fidelity">投資：含投資（但排除 Fidelity）</option>
             <option value="only">投資：僅統計投資項目</option>
+            <option value="only_fidelity">投資：僅統計 Fidelity</option>
           </select>
           <select id="dashCurMode" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
             <option value="twd_plus_usd">幣別：含 USD / JPY 折合台幣</option>
@@ -223,6 +225,7 @@
         <div class="kpi-card"><div class="kpi-label" id="kpiNetLabel">淨現金流（含USD折台）</div><div class="kpi-val" id="kpiNet">0</div></div>
         <div class="kpi-card hidden" id="kpiUsdWrap"><div class="kpi-label">美金期間淨流量（USD）</div><div class="kpi-val" id="kpiUsd">0</div><div id="kpiUsdSub" style="font-size:11px;color:var(--muted);margin-top:2px;"></div></div>
         <div class="kpi-card hidden" id="kpiJpyWrap"><div class="kpi-label">日圓期間淨流量（JPY）</div><div class="kpi-val" id="kpiJpy">0</div><div id="kpiJpySub" style="font-size:11px;color:var(--muted);margin-top:2px;"></div></div>
+        <div class="kpi-card" id="kpiFidelityWrap"><div class="kpi-label">🇺🇸 Fidelity 獨立收支（USD）</div><div class="kpi-val" id="kpiFidelityNet">0</div><div id="kpiFidelitySub" style="font-size:11px;color:var(--muted);margin-top:2px;"></div></div>
       </div>
 
       <div class="charts-grid">
@@ -319,9 +322,14 @@
             <option value="kids">對象：僅子女（文／緯）</option>
           </select>
           <select id="stockCur">
-            <option value="all">幣別：全部（TWD＋USD）</option>
+            <option value="all">幣別：全部（TWD＋USD＋JPY）</option>
             <option value="TWD">幣別：僅台幣（TWD）</option>
             <option value="USD">幣別：僅美金（USD）</option>
+            <option value="JPY">幣別：僅日圓（JPY）</option>
+          </select>
+          <select id="stockValMode">
+            <option value="twd" selected>計價：折合台幣（TWD）</option>
+            <option value="orig">計價：原幣計價（不換算）</option>
           </select>
           <select id="stockRange">
             <option value="all">期間：全部年份（含歸檔）</option>
@@ -339,7 +347,11 @@
           </select>
           <div style="display:flex;align-items:center;gap:6px;">
             <span style="font-size:12px;color:var(--muted);white-space:nowrap;">USD匯率</span>
-            <input type="number" id="stockUsdRate" step="0.1" value="32.5" style="width:76px;">
+            <input type="number" id="stockUsdRate" step="0.1" value="32.5" style="width:72px;">
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span style="font-size:12px;color:var(--muted);white-space:nowrap;">JPY匯率</span>
+            <input type="number" id="stockJpyRate" step="0.001" value="0.215" style="width:76px;">
           </div>
         </div>
       </div>
@@ -348,8 +360,20 @@
         <div class="kpi-card"><div class="kpi-label">追蹤股票檔數</div><div class="kpi-val" id="stkKpiTickers">0</div></div>
         <div class="kpi-card"><div class="kpi-label">累積已實現損益（折合台幣）</div><div class="kpi-val" id="stkKpiPnl">0</div></div>
         <div class="kpi-card"><div class="kpi-label">累積配息（折合台幣）</div><div class="kpi-val pos" id="stkKpiDiv">0</div></div>
-        <div class="kpi-card"><div class="kpi-label">台股現金流淨額（TWD）</div><div class="kpi-val" id="stkKpiTwdNet">0</div></div>
-        <div class="kpi-card"><div class="kpi-label">美股現金流淨額（USD）</div><div class="kpi-val" id="stkKpiUsdNet">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">台幣現金流淨額（TWD）</div><div class="kpi-val" id="stkKpiTwdNet">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">美金現金流淨額（USD）</div><div class="kpi-val" id="stkKpiUsdNet">0</div></div>
+        <div class="kpi-card"><div class="kpi-label">日圓現金流淨額（JPY）</div><div class="kpi-val" id="stkKpiJpyNet">0</div></div>
+      </div>
+
+      <div class="card" id="fidelitySummaryCard" style="padding:12px 14px;">
+        <div class="card-title" style="margin-bottom:8px;">
+          <span>🇺🇸 Fidelity 收入／支出獨立統計（含 Fidelity / Fidelity(old)）</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" id="btnFilterOnlyFidelity">只看 Fidelity</button>
+            <button class="btn btn-outline btn-sm" id="btnResetStockAcct">顯示全部帳戶</button>
+          </div>
+        </div>
+        <div id="fidelitySummaryStats" class="kpi-grid" style="margin-bottom:0;"></div>
       </div>
 
       <div class="charts-grid">
@@ -365,7 +389,7 @@
 
       <div class="card">
         <div class="card-title">
-          <span>📅 年度股票收益統計表（折合台幣）</span>
+          <span id="stockYearTableTitle">📅 年度投資收益統計表（折合台幣）</span>
           <span id="stockYearHint" style="font-size:12px;color:var(--muted);font-weight:400;"></span>
         </div>
         <div class="table-wrap">
@@ -1553,15 +1577,21 @@ function setJpyRateInput(rate) {
   const r = (Number.isFinite(rate) && rate > 0) ? rate : 0.215;
   const el = document.getElementById('dashJpyRate');
   if (el) el.value = r;
+  const sEl = document.getElementById('stockJpyRate');
+  if (sEl) sEl.value = r;
 }
-document.getElementById('dashJpyRate').onchange = async e => {
-  const r = parseFloat(e.target.value);
+async function handleJpyRateChange(val) {
+  const r = parseFloat(val);
   if (!Number.isFinite(r) || r <= 0) return;
   setJpyRateInput(r);
   state.meta = { ...(state.meta || {}), jpyRate: r };
   await persistVault();
   renderDashboard();
-};
+  renderStocks();
+}
+document.getElementById('dashJpyRate').onchange = e => handleJpyRateChange(e.target.value);
+const _stockJpyEl = document.getElementById('stockJpyRate');
+if (_stockJpyEl) _stockJpyEl.onchange = e => handleJpyRateChange(e.target.value);
 
 // === Dashboard ===
 ['dashRange', 'dashSheet', 'dashCat', 'dashInvMode', 'dashCurMode', 'dashMonthYear', 'dashTrendGran', 'dashTrendSeries'].forEach(id => {
@@ -1622,7 +1652,7 @@ function renderDashboard() {
   const jpyRate = getJpyRate();
   const includeUsd = curMode === 'twd_plus_usd';
 
-  const invLabel = invMode === 'include' ? '・含所有投資' : (invMode === 'only' ? '・僅投資' : '・不含投資');
+  const invLabel = invMode === 'include' ? '・含所有投資' : (invMode === 'only' ? '・僅投資' : (invMode === 'exclude_fidelity' ? '・不含 Fidelity' : (invMode === 'only_fidelity' ? '・僅 Fidelity' : '・不含投資')));
   const suffix = (includeUsd ? '（含外幣折台' : '（僅 TWD') + invLabel + '）';
   const incL = document.getElementById('kpiIncLabel');
   const expL = document.getElementById('kpiExpLabel');
@@ -1635,7 +1665,9 @@ function renderDashboard() {
   const rows = state.records.filter(r => {
     if (range === 'active' && r.ar === 1) return false;
     if (invMode === 'exclude' && isInvestmentRecord(r)) return false;
+    if (invMode === 'exclude_fidelity' && isFidelityRecord(r)) return false;
     if (invMode === 'only' && !isInvestmentRecord(r)) return false;
+    if (invMode === 'only_fidelity' && !isFidelityRecord(r)) return false;
     if (sheet && !eqIgnoreCase(r.s, sheet)) return false;
     if (cat && !eqIgnoreCase(r.c, cat)) return false;
     return true;
@@ -1722,6 +1754,27 @@ function renderDashboard() {
     jpyEl.className = 'kpi-val ' + (jpyNet >= 0 ? 'pos' : 'neg');
     if (jpySub) {
       jpySub.textContent = `入 +${fmtNum(jpyInc)} / 出 -${fmtNum(jpyExp)}`;
+    }
+  }
+  // Independent Fidelity summary KPI (respects dashRange only so it's always visible)
+  const fidNetEl = document.getElementById('kpiFidelityNet');
+  const fidSubEl = document.getElementById('kpiFidelitySub');
+  if (fidNetEl) {
+    let fUsdInc = 0, fUsdExp = 0, fCnt = 0;
+    state.records.forEach(r => {
+      if (range === 'active' && r.ar === 1) return;
+      if (r.tr === 1 || typeof r.a !== 'number') return;
+      if (!isFidelityRecord(r)) return;
+      if ((r.cur || 'USD') === 'USD') {
+        fCnt++;
+        if (r.a >= 0) fUsdInc += r.a; else fUsdExp += Math.abs(r.a);
+      }
+    });
+    const fNet = fUsdInc - fUsdExp;
+    fidNetEl.textContent = (fNet >= 0 ? '+' : '') + fNet.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' USD';
+    fidNetEl.className = 'kpi-val ' + (fNet >= 0 ? 'pos' : 'neg');
+    if (fidSubEl) {
+      fidSubEl.textContent = `${fCnt} 筆｜入 +${fUsdInc.toLocaleString('en-US', {maximumFractionDigits:2})} / 出 -${fUsdExp.toLocaleString('en-US', {maximumFractionDigits:2})}`;
     }
   }
 
@@ -1970,7 +2023,7 @@ const _btnCloseDrill = document.getElementById('btnCloseDrilldown');
 if (_btnCloseDrill) _btnCloseDrill.onclick = () => document.getElementById('cashflowDrilldown')?.classList.add('hidden');
 
 // === Stocks P&L Summary Tab ===
-['stockSearch', 'stockAccount', 'stockScope', 'stockCur', 'stockRange', 'stockYear', 'stockSort'].forEach(id => {
+['stockSearch', 'stockAccount', 'stockScope', 'stockCur', 'stockValMode', 'stockRange', 'stockYear', 'stockSort'].forEach(id => {
   const el = document.getElementById(id);
   if (el) el.oninput = renderStocks;
 });
@@ -2014,6 +2067,21 @@ function isInvestmentRecord(r) {
   return false;
 }
 
+function isFidelityRecord(r) {
+  if (!r) return false;
+  const s = String(r.s || '');
+  const c = String(r.c || '');
+  const tg = String(r.tag || '');
+  const t = String(r.t || '');
+  return /fidelity/i.test(s) || /fidelity/i.test(c) || /fidelity/i.test(tg) || /\bfidelity\b/i.test(t);
+}
+
+function getCurMult(cur, usdRate, jpyRate) {
+  if (cur === 'USD') return usdRate;
+  if (cur === 'JPY') return jpyRate;
+  return 1;
+}
+
 function getInvestmentAccount(r) {
   const s = String(r.s || '').trim();
   if (s) return s;
@@ -2035,8 +2103,10 @@ function getStockYearlyAggregates() {
   const acctFilter = document.getElementById('stockAccount')?.value || 'all';
   const scope = document.getElementById('stockScope')?.value || 'all';
   const curFilter = document.getElementById('stockCur')?.value || 'all';
+  const valMode = document.getElementById('stockValMode')?.value || 'twd';
   const range = document.getElementById('stockRange')?.value || 'all';
   const usdRate = getUsdRate();
+  const jpyRate = getJpyRate();
 
   const yMap = new Map();
   state.records.forEach(r => {
@@ -2054,17 +2124,19 @@ function getStockYearlyAggregates() {
     if (!r.y) return;
 
     const yr = Number(r.y);
-    const mult = cur === 'USD' ? usdRate : 1;
-    if (!yMap.has(yr)) {
-      yMap.set(yr, { year: yr, count: 0, outflowTwd: 0, inflowTwd: 0, cashNetTwd: 0, pnlTwd: 0, divTwd: 0 });
+    const mult = valMode === 'orig' ? 1 : getCurMult(cur, usdRate, jpyRate);
+    const dispCur = valMode === 'orig' ? cur : 'TWD';
+    const key = valMode === 'orig' ? `${yr}||${cur}` : `${yr}||TWD`;
+    if (!yMap.has(key)) {
+      yMap.set(key, { year: yr, cur: dispCur, count: 0, outflowTwd: 0, inflowTwd: 0, cashNetTwd: 0, pnlTwd: 0, divTwd: 0 });
     }
-    const item = yMap.get(yr);
+    const item = yMap.get(key);
     item.count++;
     if (typeof r.a === 'number' && !Number.isNaN(r.a) && r.tr !== 1) {
-      const twdVal = r.a * mult;
-      item.cashNetTwd += twdVal;
-      if (twdVal < 0) item.outflowTwd += Math.abs(twdVal);
-      else item.inflowTwd += twdVal;
+      const val = r.a * mult;
+      item.cashNetTwd += val;
+      if (val < 0) item.outflowTwd += Math.abs(val);
+      else item.inflowTwd += val;
     }
     if (r.extra) {
       const pnlVal = Number(r.extra.pnl);
@@ -2075,7 +2147,7 @@ function getStockYearlyAggregates() {
   });
   return [...yMap.values()]
     .map(x => ({ ...x, totalReturnTwd: x.pnlTwd + x.divTwd }))
-    .sort((a, b) => a.year - b.year);
+    .sort((a, b) => a.year !== b.year ? a.year - b.year : a.cur.localeCompare(b.cur));
 }
 
 function getStockAggregates() {
@@ -2087,6 +2159,7 @@ function getStockAggregates() {
   const yrFilter = document.getElementById('stockYear')?.value || '';
   const sortMode = document.getElementById('stockSort')?.value || 'pnl_desc';
   const usdRate = getUsdRate();
+  const jpyRate = getJpyRate();
 
   const map = new Map();
   state.records.forEach(r => {
@@ -2128,7 +2201,7 @@ function getStockAggregates() {
   });
 
   const list = [...map.values()].map(x => {
-    const mult = x.cur === 'USD' ? usdRate : 1;
+    const mult = getCurMult(x.cur, usdRate, jpyRate);
     return {
       ...x,
       twdNet: x.cashNet * mult,
@@ -2154,14 +2227,49 @@ function fmtMoneyByCur(val, cur) {
   return Math.round(val).toLocaleString('zh-TW');
 }
 
+function renderFidelitySummaryCard() {
+  const wrap = document.getElementById('fidelitySummaryStats');
+  if (!wrap) return;
+  const range = document.getElementById('stockRange')?.value || 'all';
+  const yrFilter = document.getElementById('stockYear')?.value || '';
+  const usdRate = getUsdRate();
+  let cnt = 0, usdInc = 0, usdExp = 0, twdInc = 0, twdExp = 0;
+  state.records.forEach(r => {
+    if (range === 'active' && r.ar === 1) return;
+    if (yrFilter && String(r.y) !== yrFilter) return;
+    if (!isFidelityRecord(r)) return;
+    if (r.tr === 1 || typeof r.a !== 'number') return;
+    cnt++;
+    const cur = r.cur || 'USD';
+    if (cur === 'USD') {
+      if (r.a >= 0) usdInc += r.a; else usdExp += Math.abs(r.a);
+    } else if (cur === 'TWD') {
+      if (r.a >= 0) twdInc += r.a; else twdExp += Math.abs(r.a);
+    }
+  });
+  const usdNet = usdInc - usdExp;
+  const totalTwdNet = usdNet * usdRate + (twdInc - twdExp);
+  wrap.innerHTML = `
+    <div class="kpi-card"><div class="kpi-label">Fidelity 筆數</div><div class="kpi-val">${fmtNum(cnt)}</div></div>
+    <div class="kpi-card"><div class="kpi-label">總收入（USD）</div><div class="kpi-val pos">+${fmtMoneyByCur(usdInc, 'USD')}</div></div>
+    <div class="kpi-card"><div class="kpi-label">總支出（USD）</div><div class="kpi-val neg">-${fmtMoneyByCur(usdExp, 'USD')}</div></div>
+    <div class="kpi-card"><div class="kpi-label">淨現金流（USD）</div><div class="kpi-val ${usdNet >= 0 ? 'pos' : 'neg'}">${usdNet >= 0 ? '+' : ''}${fmtMoneyByCur(usdNet, 'USD')}</div></div>
+    <div class="kpi-card"><div class="kpi-label">折合台幣淨額（含TWD）</div><div class="kpi-val ${totalTwdNet >= 0 ? 'pos' : 'neg'}">${totalTwdNet >= 0 ? '+' : ''}${fmtNum(totalTwdNet)}</div></div>
+  `;
+}
+
 function renderStocks() {
   const list = getStockAggregates();
-  let sumPnlTwd = 0, sumDivTwd = 0, sumTwdNet = 0, sumUsdNet = 0;
+  const valMode = document.getElementById('stockValMode')?.value || 'twd';
+  const usdRate = getUsdRate();
+  const jpyRate = getJpyRate();
+  let sumPnlTwd = 0, sumDivTwd = 0, sumTwdNet = 0, sumUsdNet = 0, sumJpyNet = 0;
   list.forEach(x => {
     sumPnlTwd += x.twdPnl;
     sumDivTwd += x.twdDiv;
     if (x.cur === 'TWD') sumTwdNet += x.cashNet;
     else if (x.cur === 'USD') sumUsdNet += x.cashNet;
+    else if (x.cur === 'JPY') sumJpyNet += x.cashNet;
   });
 
   document.getElementById('stkKpiTickers').textContent = fmtNum(list.length);
@@ -2175,13 +2283,20 @@ function renderStocks() {
   const usdEl = document.getElementById('stkKpiUsdNet');
   usdEl.textContent = sumUsdNet.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' USD';
   usdEl.className = 'kpi-val ' + (sumUsdNet >= 0 ? 'pos' : 'neg');
+  const jpyEl = document.getElementById('stkKpiJpyNet');
+  if (jpyEl) {
+    jpyEl.textContent = fmtNum(sumJpyNet) + ' JPY';
+    jpyEl.className = 'kpi-val ' + (sumJpyNet >= 0 ? 'pos' : 'neg');
+  }
+
+  renderFidelitySummaryCard();
 
   const hint = document.getElementById('stockTableHint');
-  if (hint) hint.textContent = `共 ${list.length} 檔（目前匯率 1 USD = ${getUsdRate()} TWD）`;
+  if (hint) hint.textContent = `共 ${list.length} 檔（1 USD = ${usdRate} TWD｜1 JPY = ${jpyRate} TWD）`;
 
   const body = document.getElementById('stocksBody');
   if (!list.length) {
-    body.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:20px;">目前篩選條件下沒有符合的股票紀錄。</td></tr>';
+    body.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:20px;">目前篩選條件下沒有符合的投資紀錄。</td></tr>';
   } else {
     body.innerHTML = list.map(x => `
       <tr>
@@ -2220,21 +2335,30 @@ function renderStocks() {
     });
   }
 
-  // Yearly Stock Returns Chart & Table
+  // Yearly Investment Returns Chart & Table
   const yearlyList = getStockYearlyAggregates();
+  const yrTitleEl = document.getElementById('stockYearTableTitle');
+  if (yrTitleEl) {
+    yrTitleEl.textContent = valMode === 'orig' ? '📅 年度投資收益統計表（原幣計價）' : '📅 年度投資收益統計表（折合台幣）';
+  }
   const yHint = document.getElementById('stockYearHint');
-  if (yHint) yHint.textContent = `涵蓋 ${yearlyList.length} 個年度（匯率 1 USD = ${getUsdRate()} TWD）`;
+  if (yHint) {
+    yHint.textContent = valMode === 'orig'
+      ? `原幣計價（不套用匯率，混幣別時依幣別分列）`
+      : `匯率 1 USD = ${usdRate} TWD｜1 JPY = ${jpyRate} TWD`;
+  }
   const yCanvas = document.getElementById('chartStockYear');
   if (chartStockYearObj) chartStockYearObj.destroy();
   if (yCanvas) {
+    const unitTag = valMode === 'orig' ? '原幣' : 'TWD';
     chartStockYearObj = new Chart(yCanvas, {
       type: 'bar',
       data: {
-        labels: yearlyList.map(x => `${x.year}`),
+        labels: yearlyList.map(x => valMode === 'orig' ? `${x.year} (${x.cur})` : `${x.year}`),
         datasets: [
-          { label: '已實現損益 (TWD)', data: yearlyList.map(x => Math.round(x.pnlTwd)), backgroundColor: '#2563eb' },
-          { label: '累積配息 (TWD)', data: yearlyList.map(x => Math.round(x.divTwd)), backgroundColor: '#16a34a' },
-          { label: '年度總收益 (損益＋配息)', type: 'line', data: yearlyList.map(x => Math.round(x.totalReturnTwd)), borderColor: '#d97706', backgroundColor: '#d97706', tension: 0.25, borderWidth: 2, pointRadius: 3 }
+          { label: `已實現損益 (${unitTag})`, data: yearlyList.map(x => x.cur === 'USD' ? Number(x.pnlTwd.toFixed(2)) : Math.round(x.pnlTwd)), backgroundColor: '#2563eb' },
+          { label: `累積配息 (${unitTag})`, data: yearlyList.map(x => x.cur === 'USD' ? Number(x.divTwd.toFixed(2)) : Math.round(x.divTwd)), backgroundColor: '#16a34a' },
+          { label: `年度總收益 (${unitTag})`, type: 'line', data: yearlyList.map(x => x.cur === 'USD' ? Number(x.totalReturnTwd.toFixed(2)) : Math.round(x.totalReturnTwd)), borderColor: '#d97706', backgroundColor: '#d97706', tension: 0.25, borderWidth: 2, pointRadius: 3 }
         ]
       },
       options: { responsive: true, maintainAspectRatio: false }
@@ -2244,23 +2368,49 @@ function renderStocks() {
   if (yBody) {
     const revYears = [...yearlyList].reverse();
     if (!revYears.length) {
-      yBody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:16px;">目前篩選條件下沒有年度股票資料。</td></tr>';
+      yBody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:16px;">目前篩選條件下沒有年度投資資料。</td></tr>';
     } else {
-      yBody.innerHTML = revYears.map(x => `
+      yBody.innerHTML = revYears.map(x => {
+        const suffix = valMode === 'orig' ? ` ${x.cur}` : '';
+        return `
         <tr>
-          <td><strong>${x.year} 年</strong></td>
+          <td><strong>${x.year} 年${valMode === 'orig' ? ` (${escapeHtml(x.cur)})` : ''}</strong></td>
           <td>${fmtNum(x.count)}</td>
-          <td class="neg">-${fmtNum(x.outflowTwd)}</td>
-          <td class="pos">+${fmtNum(x.inflowTwd)}</td>
-          <td class="${x.pnlTwd < 0 ? 'neg' : 'pos'}" style="font-weight:600;">${x.pnlTwd !== 0 ? fmtNum(x.pnlTwd) : '-'}</td>
-          <td class="pos">${x.divTwd !== 0 ? fmtNum(x.divTwd) : '-'}</td>
-          <td class="${x.totalReturnTwd < 0 ? 'neg' : 'pos'}" style="font-weight:700;">${x.totalReturnTwd >= 0 ? '+' : ''}${fmtNum(x.totalReturnTwd)}</td>
-          <td class="${x.cashNetTwd < 0 ? 'neg' : 'pos'}">${fmtNum(x.cashNetTwd)}</td>
+          <td class="neg">-${fmtMoneyByCur(x.outflowTwd, x.cur)}${suffix}</td>
+          <td class="pos">+${fmtMoneyByCur(x.inflowTwd, x.cur)}${suffix}</td>
+          <td class="${x.pnlTwd < 0 ? 'neg' : 'pos'}" style="font-weight:600;">${x.pnlTwd !== 0 ? fmtMoneyByCur(x.pnlTwd, x.cur) + suffix : '-'}</td>
+          <td class="pos">${x.divTwd !== 0 ? fmtMoneyByCur(x.divTwd, x.cur) + suffix : '-'}</td>
+          <td class="${x.totalReturnTwd < 0 ? 'neg' : 'pos'}" style="font-weight:700;">${x.totalReturnTwd >= 0 ? '+' : ''}${fmtMoneyByCur(x.totalReturnTwd, x.cur)}${suffix}</td>
+          <td class="${x.cashNetTwd < 0 ? 'neg' : 'pos'}">${fmtMoneyByCur(x.cashNetTwd, x.cur)}${suffix}</td>
           <td><button class="btn btn-outline btn-sm" onclick="filterStockByYear('${x.year}')">篩選此年</button></td>
-        </tr>
-      `).join('');
+        </tr>`;
+      }).join('');
     }
   }
+}
+
+const _btnOnlyFid = document.getElementById('btnFilterOnlyFidelity');
+if (_btnOnlyFid) {
+  _btnOnlyFid.onclick = () => {
+    const sel = document.getElementById('stockAccount');
+    if (sel) {
+      const opt = [...sel.options].find(o => eqIgnoreCase(o.value, 'Fidelity'));
+      if (opt) sel.value = opt.value;
+    }
+    const qEl = document.getElementById('stockSearch');
+    if (qEl) qEl.value = '';
+    renderStocks();
+  };
+}
+const _btnResetAcct = document.getElementById('btnResetStockAcct');
+if (_btnResetAcct) {
+  _btnResetAcct.onclick = () => {
+    const sel = document.getElementById('stockAccount');
+    if (sel) sel.value = 'all';
+    const curSel = document.getElementById('stockCur');
+    if (curSel) curSel.value = 'all';
+    renderStocks();
+  };
 }
 
 window.filterStockByYear = (yr) => {
