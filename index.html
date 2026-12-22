@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v27</title>
+<title>個人理財規劃管理系統 v28</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v27</h2>
+      <h2>💰 理財管理 v28</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -1682,7 +1682,7 @@ function renderDashboard() {
   const byTag = {};
 
   rows.forEach(r => {
-    if (r.tr === 1 || typeof r.a !== 'number') return;
+    if (isEffectiveTransfer(r) || typeof r.a !== 'number') return;
     let amtTwd = null;
     if (r.cur === 'USD') {
       usdNet += r.a;
@@ -1763,7 +1763,7 @@ function renderDashboard() {
     let fUsdInc = 0, fUsdExp = 0, fCnt = 0;
     state.records.forEach(r => {
       if (range === 'active' && r.ar === 1) return;
-      if (r.tr === 1 || typeof r.a !== 'number') return;
+      if (isEffectiveTransfer(r) || typeof r.a !== 'number') return;
       if (!isFidelityRecord(r)) return;
       if ((r.cur || 'USD') === 'USD') {
         fCnt++;
@@ -1979,7 +1979,8 @@ function openCashflowDrilldown(periodLabel) {
   });
 
   const rows = matched.map(r => {
-    const isTr = r.tr === 1;
+    const isTr = isEffectiveTransfer(r);
+    const isAutoTr = r.tr !== 1 && isAutoTransfer(r);
     const isInv = isInvestmentRecord(r);
     let twd = null;
     if (typeof r.a === 'number') {
@@ -1989,7 +1990,7 @@ function openCashflowDrilldown(periodLabel) {
     }
     let status = '納入統計';
     let included = !isTr && twd !== null;
-    if (isTr) { status = '內部轉帳(排除)'; included = false; }
+    if (isTr) { status = isAutoTr ? '自動內轉-定存(排除)' : '內部轉帳(排除)'; included = false; }
     else if (invMode === 'exclude' && isInv) { status = '投資(排除)'; included = false; }
     else if (invMode === 'only' && !isInv) { status = '非投資(排除)'; included = false; }
     else if (twd === null) { status = '未計入/無金額'; included = false; }
@@ -2067,6 +2068,20 @@ function isInvestmentRecord(r) {
   return false;
 }
 
+const AUTO_TRANSFER_DEPOSIT_RE = /(提前解定存|解定存|定存結清|定存解約|定存中途解約|定存到期|轉定存|定存\d+萬|中解本|日幣\d+萬定存)/i;
+const DEPOSIT_INTEREST_RE = /(定存利息|定存息|定存轉息|存單息|活存息|利息)/i;
+
+function isAutoTransfer(r) {
+  if (!r) return false;
+  const t = String(r.t || '');
+  if (DEPOSIT_INTEREST_RE.test(t) && !/(提前解定存|定存結清|定存解約|定存中途解約|定存到期|轉定存|定存\d+萬|中解本)/.test(t)) return false;
+  return AUTO_TRANSFER_DEPOSIT_RE.test(t);
+}
+
+function isEffectiveTransfer(r) {
+  return !!(r && (r.tr === 1 || isAutoTransfer(r)));
+}
+
 function isFidelityRecord(r) {
   if (!r) return false;
   const s = String(r.s || '');
@@ -2132,7 +2147,7 @@ function getStockYearlyAggregates() {
     }
     const item = yMap.get(key);
     item.count++;
-    if (typeof r.a === 'number' && !Number.isNaN(r.a) && r.tr !== 1) {
+    if (typeof r.a === 'number' && !Number.isNaN(r.a) && !isEffectiveTransfer(r)) {
       const val = r.a * mult;
       item.cashNetTwd += val;
       if (val < 0) item.outflowTwd += Math.abs(val);
@@ -2187,7 +2202,7 @@ function getStockAggregates() {
     const item = map.get(key);
     item.count++;
     if (isKids) item.hasKids = true;
-    if (typeof r.a === 'number' && !Number.isNaN(r.a) && r.tr !== 1) {
+    if (typeof r.a === 'number' && !Number.isNaN(r.a) && !isEffectiveTransfer(r)) {
       item.cashNet += r.a;
       if (r.a < 0) item.outflow += Math.abs(r.a);
       else item.inflow += r.a;
@@ -2238,7 +2253,7 @@ function renderFidelitySummaryCard() {
     if (range === 'active' && r.ar === 1) return;
     if (yrFilter && String(r.y) !== yrFilter) return;
     if (!isFidelityRecord(r)) return;
-    if (r.tr === 1 || typeof r.a !== 'number') return;
+    if (isEffectiveTransfer(r) || typeof r.a !== 'number') return;
     cnt++;
     const cur = r.cur || 'USD';
     if (cur === 'USD') {
@@ -2802,7 +2817,7 @@ function runLocalAISearch() {
 
   lastAISubset.forEach(r => {
     if (typeof r.a !== 'number') return;
-    if (r.tr === 1) {
+    if (isEffectiveTransfer(r)) {
       trCount++;
       if (r.cur === 'TWD') trSum += r.a;
       return;
