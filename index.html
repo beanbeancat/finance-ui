@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v24</title>
+<title>個人理財規劃管理系統 v25</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v24</h2>
+      <h2>💰 理財管理 v25</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -197,8 +197,9 @@
             <option value="">全部分類</option>
           </select>
           <select id="dashInvMode" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
-            <option value="exclude" selected>投資：不包含投資統計</option>
-            <option value="include">投資：含投資統計</option>
+            <option value="exclude" selected>投資：不含投資統計（預設）</option>
+            <option value="include">投資：含所有投資統計</option>
+            <option value="only">投資：僅統計投資項目</option>
           </select>
           <select id="dashCurMode" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);">
             <option value="twd_plus_usd">幣別：含 USD / JPY 折合台幣</option>
@@ -1608,7 +1609,8 @@ function renderDashboard() {
   const jpyRate = getJpyRate();
   const includeUsd = curMode === 'twd_plus_usd';
 
-  const suffix = includeUsd ? `（含外幣折台）` : '（僅 TWD）';
+  const invLabel = invMode === 'include' ? '・含所有投資' : (invMode === 'only' ? '・僅投資' : '・不含投資');
+  const suffix = (includeUsd ? '（含外幣折台' : '（僅 TWD') + invLabel + '）';
   const incL = document.getElementById('kpiIncLabel');
   const expL = document.getElementById('kpiExpLabel');
   const netL = document.getElementById('kpiNetLabel');
@@ -1620,6 +1622,7 @@ function renderDashboard() {
   const rows = state.records.filter(r => {
     if (range === 'active' && r.ar === 1) return false;
     if (invMode === 'exclude' && isInvestmentRecord(r)) return false;
+    if (invMode === 'only' && !isInvestmentRecord(r)) return false;
     if (sheet && !eqIgnoreCase(r.s, sheet)) return false;
     if (cat && !eqIgnoreCase(r.c, cat)) return false;
     return true;
@@ -1892,13 +1895,23 @@ function extractTickerFromRecord(r) {
   return '';
 }
 
-const INV_CAT_RE = /(投資|股票|基金|期貨|美股|台股|證券|證卷|fidelity|firstrade|複委託|etf)/i;
-const INV_SRC_RE = /(投資|股票|基金|期貨|證券|證卷|fidelity|firstrade|複委託|富邦期貨|元大證|凱基證)/i;
-const INV_TAG_RE = /(投資|股票|基金|期貨|配息|股利|etf|股票申購)/i;
+const INV_CAT_RE = /(投資|股票|基金|期貨|美股|台股|證券|證卷|交割|股利|配息|除息|申購|贖回|選擇權|權證|債券|\bfidelity\b|\bfirstrade\b|複委託|\betf\b|\bibkr\b|\bschwab\b)/i;
+const INV_SRC_RE = /(投資|股票|基金|期貨|證券|證卷|券商|fidelity|firstrade|複委託|富邦期貨|凱基期貨|元大證|凱基證|富邦證|永豐證|國泰證|群益|中信證|玉山證|元富|兆豐證|台新證|華南證|第一金證|基富通|鉅亨|中租基金|ibkr|interactive\s*brokers|schwab|td\s*ameritrade|vanguard)/i;
+const INV_TAG_RE = /(投資|股票|基金|期貨|配息|現金股利|股票股利|股利|除息|配股|交割|申購|贖回|賣股|買股|已實現|證券|證卷|債券|選擇權|權證|\betf\b)/i;
+const INV_TEXT_RE = /(\bfidelity\b|\bfirstrade\b|複委託|富邦期貨|凱基期貨|基金申購|基金贖回|基金配息|股票申購|股票賣出|股票買進|股票交割|股票退款|股票股利|現金股利|股利|配息|除息|配股|交割款|交割|股款|券款|證交稅|證券交易|證券款|證卷|現賣|現買|出售股票|賣股|買股|申購退款|申購|贖回|平倉|保證金|期貨|選擇權|權證|已實現損益|投資損益|投資型保單|中籤|\betf\b|\bt\+2\b)/i;
+const INV_TRADE_VERB_RE = /(賣出|買進)(?!.*(?:二手|舊物|家具|手機|電腦|相機|汽?車|腳踏車|書籍?))/i;
+
+function hasInvestmentExtra(r) {
+  if (!r || !r.extra || typeof r.extra !== 'object') return false;
+  const ex = r.extra;
+  const keys = ['ticker', 'pnl', 'div', 'qty', 'price', 'investAmt', 'redeemAmt', 'broker'];
+  return keys.some(k => ex[k] !== undefined && ex[k] !== null && String(ex[k]).trim() !== '');
+}
 
 function isInvestmentRecord(r) {
   if (!r) return false;
   if (extractTickerFromRecord(r)) return true;
+  if (hasInvestmentExtra(r)) return true;
   const c = String(r.c || '');
   const s = String(r.s || '');
   const tg = String(r.tag || '');
@@ -1906,7 +1919,8 @@ function isInvestmentRecord(r) {
   if (INV_CAT_RE.test(c)) return true;
   if (INV_SRC_RE.test(s)) return true;
   if (INV_TAG_RE.test(tg)) return true;
-  if (/(fidelity|富邦期貨|基金申購|基金贖回|股票申購|股票賣出|股票買進)/i.test(t)) return true;
+  if (INV_TEXT_RE.test(t)) return true;
+  if (INV_TRADE_VERB_RE.test(t)) return true;
   return false;
 }
 
