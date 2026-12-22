@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v32</title>
+<title>個人理財規劃管理系統 v33</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v32</h2>
+      <h2>💰 理財管理 v33</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -447,12 +447,12 @@
         <div class="card-title" style="margin-bottom:8px;">
           <span>💼 薪資明細紀錄（income 分頁專屬）</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="btn btn-primary btn-sm" id="btnAddPayslip">＋ 新增薪資明細</button>
+            <button class="btn btn-primary btn-sm" id="btnCopyLastPayslip">📋 複製上月薪資明細</button>
             <button class="btn btn-outline btn-sm" id="btnExportPayslipsXlsx">📥 匯出薪資明細 .xlsx</button>
           </div>
         </div>
         <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
-          此分頁僅供記錄與查詢薪資單明細（應稅薪資／應發／扣款／獎金），<strong>預設不會計入「統計總覽」的收入加總</strong>，避免與銀行實際入帳（如一銀）重複計算。
+          此分頁僅供記錄與查詢薪資單明細與各項扣款（勞保／健保／所得稅／勞退自提／福利金等），<strong>預設不會計入「統計總覽」的收入加總</strong>，避免與銀行實際入帳（如一銀）重複計算。點擊「複製上月薪資明細」或每列「複製」，系統會自動帶入所有扣款項目並將日期往後推一個月供你修改。
         </div>
         <div class="filters">
           <input type="text" id="psSearch" placeholder="搜尋項目 / 期間 / 備註（如 仲琦、獎金、福委會）...">
@@ -483,7 +483,8 @@
                 <th style="text-align:right;">表列金額</th>
                 <th style="text-align:right;">應稅薪資</th>
                 <th style="text-align:right;">應發金額</th>
-                <th style="text-align:right;">扣款金額</th>
+                <th style="text-align:right;">扣款合計</th>
+                <th>扣款明細</th>
                 <th style="text-align:right;">獎金</th>
                 <th>操作</th>
               </tr>
@@ -1093,12 +1094,20 @@ const TAB_FIELD_SCHEMAS = {
   },
   'income': {
     defaultCat: '薪資收入', defaultCur: 'TWD',
-    title: '薪資收入 (income) 專屬欄位',
+    title: '薪資收入 (income) 專屬欄位（含扣款明細）',
     fields: [
       { key: 'taxable', label: '應稅薪資', type: 'number', step: '1' },
       { key: 'gross', label: '應發金額', type: 'number', step: '1' },
-      { key: 'deduct', label: '扣款金額', type: 'number', step: '1' },
-      { key: 'bonus', label: '獎金', type: 'number', step: '1' }
+      { key: 'bonus', label: '獎金', type: 'number', step: '1' },
+      { key: 'netPay', label: '實發金額', type: 'number', step: '1' },
+      { key: 'laborIns', label: '扣款－勞保費', type: 'number', step: '1' },
+      { key: 'healthIns', label: '扣款－健保費', type: 'number', step: '1' },
+      { key: 'incomeTax', label: '扣款－所得稅預扣', type: 'number', step: '1' },
+      { key: 'pension', label: '扣款－勞退自提', type: 'number', step: '1' },
+      { key: 'welfare', label: '扣款－福利金／團保', type: 'number', step: '1' },
+      { key: 'otherDeduct', label: '扣款－其他', type: 'number', step: '1' },
+      { key: 'deduct', label: '扣款合計（留空則自動加總上述細項）', type: 'number', step: '1' },
+      { key: 'deductNote', label: '扣款明細備註', type: 'text', placeholder: '例如：補充保費、眷屬健保、停車費' }
     ]
   },
   'Askey': {
@@ -2106,7 +2115,7 @@ function openCashflowDrilldown(periodLabel) {
     let included = !isTr && twd !== null;
     if (!eqIgnoreCase(sheet, 'income') && isPayslipRecord(r)) { status = '薪資明細表(排除)'; included = false; }
     else if (String(sheet || '').trim() !== '保險給付' && isInsuranceTabRecord(r)) { status = '保險理賠表(排除)'; included = false; }
-    else if (isTr) { status = isAutoTr ? (AUTO_TRANSFER_REIMBURSE_RE.test(String(r.t || '')) && r.a > 0 ? '自動排除-代刷/代付回款' : '自動內轉-定存(排除)') : '內部轉帳(排除)'; included = false; }
+    else if (isTr) { status = isAutoTr ? (AUTO_TRANSFER_ACCT_RE.test(String(r.t || '')) ? '自動內轉-e財庫(排除)' : (AUTO_TRANSFER_REIMBURSE_RE.test(String(r.t || '')) && r.a > 0 ? '自動排除-代刷/代付回款' : '自動內轉-定存(排除)')) : '內部轉帳(排除)'; included = false; }
     else if (invMode === 'exclude' && isInv) { status = '投資(排除)'; included = false; }
     else if (invMode === 'only' && !isInv) { status = '非投資(排除)'; included = false; }
     else if (twd === null) { status = '未計入/無金額'; included = false; }
@@ -2160,14 +2169,43 @@ function renderPayslips() {
     if (yrs.includes(Number(curYr)) || yrs.includes(curYr)) yrSel.value = curYr;
   }
   const rows = getPayslipRecords();
+  const PAYSLIP_DEDUCT_FIELDS = [
+    ['laborIns', '勞保'],
+    ['healthIns', '健保'],
+    ['incomeTax', '所得稅'],
+    ['pension', '勞退自提'],
+    ['welfare', '福利金/團保'],
+    ['otherDeduct', '其他']
+  ];
+  const calcPayslipDeduct = (ex) => {
+    let itemSum = 0, hasItem = false;
+    const parts = [];
+    PAYSLIP_DEDUCT_FIELDS.forEach(([k, label]) => {
+      const raw = ex[k];
+      if (raw !== undefined && raw !== null && String(raw).trim() !== '' && Number.isFinite(Number(raw))) {
+        const val = Math.abs(Number(raw));
+        if (val > 0) {
+          itemSum += val;
+          hasItem = true;
+          parts.push(`${label} ${fmtNum(val)}`);
+        }
+      }
+    });
+    const manualRaw = ex.deduct;
+    const hasManual = manualRaw !== undefined && manualRaw !== null && String(manualRaw).trim() !== '' && Number.isFinite(Number(manualRaw));
+    const total = hasManual ? Math.abs(Number(manualRaw)) : (hasItem ? itemSum : null);
+    if (ex.deductNote && String(ex.deductNote).trim()) parts.push(String(ex.deductNote).trim());
+    return { total, summary: parts.join(' / ') };
+  };
+
   let sumGross = 0, sumDeduct = 0, sumBonus = 0;
   rows.forEach(r => {
     const ex = r.extra || {};
     const gross = Number(ex.gross);
     if (Number.isFinite(gross) && gross > 0) sumGross += gross;
     else if (typeof r.a === 'number') sumGross += r.a;
-    const ded = Number(ex.deduct);
-    if (Number.isFinite(ded)) sumDeduct += Math.abs(ded);
+    const dedInfo = calcPayslipDeduct(ex);
+    if (dedInfo.total !== null) sumDeduct += dedInfo.total;
     const bon = Number(ex.bonus);
     if (Number.isFinite(bon)) sumBonus += bon;
   });
@@ -2187,12 +2225,12 @@ function renderPayslips() {
   const body = document.getElementById('payslipsBody');
   if (!body) return;
   if (!rows.length) {
-    body.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px;">目前篩選條件下沒有薪資明細紀錄。</td></tr>';
+    body.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:20px;">目前篩選條件下沒有薪資明細紀錄。</td></tr>';
     return;
   }
   body.innerHTML = rows.map(r => {
     const ex = r.extra || {};
-    const origIdx = state.records.indexOf(r);
+    const dedInfo = calcPayslipDeduct(ex);
     const fmtOpt = v => (v !== undefined && v !== null && String(v).trim() !== '' && Number.isFinite(Number(v))) ? fmtNum(Number(v)) : '-';
     return `
       <tr>
@@ -2201,33 +2239,69 @@ function renderPayslips() {
         <td style="text-align:right;" class="pos">${typeof r.a === 'number' ? fmtNum(r.a) : '-'}</td>
         <td style="text-align:right;">${fmtOpt(ex.taxable)}</td>
         <td style="text-align:right;">${fmtOpt(ex.gross)}</td>
-        <td style="text-align:right;" class="neg">${fmtOpt(ex.deduct)}</td>
+        <td style="text-align:right;" class="neg">${dedInfo.total !== null ? fmtNum(dedInfo.total) : '-'}</td>
+        <td style="font-size:12px;color:var(--muted);max-width:260px;">${dedInfo.summary ? escapeHtml(dedInfo.summary) : '-'}</td>
         <td style="text-align:right;" class="pos">${fmtOpt(ex.bonus)}</td>
-        <td><button class="btn btn-outline btn-sm" onclick="openEdit(${r.id})">編輯</button></td>
+        <td style="white-space:nowrap;">
+          <button class="btn btn-outline btn-sm" onclick="copyPayslip(${r.id})">複製</button>
+          <button class="btn btn-outline btn-sm" onclick="openEdit(${r.id})">編輯</button>
+        </td>
       </tr>
     `;
   }).join('');
 }
+
+function addOneMonthIso(dateStr) {
+  const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return new Date().toISOString().slice(0, 10);
+  let y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  mo += 1;
+  if (mo > 12) { mo = 1; y += 1; }
+  const maxDay = new Date(y, mo, 0).getDate();
+  d = Math.min(d, maxDay);
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+window.copyPayslip = (id) => {
+  const allPs = state.records.filter(isPayslipRecord).sort((a, b) => String(b.d || '').localeCompare(String(a.d || '')));
+  const src = (id !== undefined && id !== null) ? state.records.find(x => x.id === id) : allPs[0];
+  if (!src) {
+    alert('目前沒有可供複製的薪資明細紀錄，請先匯入歷史資料。');
+    return;
+  }
+  populateFilters();
+  document.getElementById('modalTitle').textContent = '複製並新增薪資明細';
+  document.getElementById('editId').value = '';
+  document.getElementById('mDate').value = addOneMonthIso(src.d);
+  const sel = document.getElementById('mSheetSelect');
+  const customInput = document.getElementById('mSheetCustom');
+  if (sel) {
+    if ([...sel.options].some(o => o.value === 'income')) {
+      sel.value = 'income';
+      if (customInput) customInput.classList.add('hidden');
+    } else {
+      sel.value = '__CUSTOM__';
+      if (customInput) { customInput.value = 'income'; customInput.classList.remove('hidden'); }
+    }
+  }
+  ensureCatOption(src.c || '薪資收入');
+  document.getElementById('mCat').value = src.c || '薪資收入';
+  document.getElementById('mDesc').value = src.t || '';
+  document.getElementById('mAmount').value = src.a != null ? src.a : '';
+  document.getElementById('mCur').value = src.cur || 'TWD';
+  document.getElementById('mTag').value = src.tag || '';
+  document.getElementById('mTransfer').checked = false;
+  renderDynamicTabFields('income', { ...(src.extra || {}) }, false);
+  document.getElementById('recordModal').classList.remove('hidden');
+};
 
 ['psSearch', 'psYear'].forEach(id => {
   const el = document.getElementById(id);
   if (el) el.oninput = renderPayslips;
 });
 
-const _btnAddPs = document.getElementById('btnAddPayslip');
-if (_btnAddPs) {
-  _btnAddPs.onclick = () => {
-    triggerAddModal();
-    const sEl = document.getElementById('mSheet');
-    if (sEl) { sEl.value = 'income'; sEl.dispatchEvent(new Event('change')); }
-    const cEl = document.getElementById('mCat');
-    if (cEl) cEl.value = '薪資收入';
-    const curEl = document.getElementById('mCur');
-    if (curEl) curEl.value = 'TWD';
-    const trEl = document.getElementById('mTransfer');
-    if (trEl) trEl.checked = false;
-  };
-}
+const _btnCopyPs = document.getElementById('btnCopyLastPayslip');
+if (_btnCopyPs) _btnCopyPs.onclick = () => copyPayslip(null);
 
 const _btnExpPs = document.getElementById('btnExportPayslipsXlsx');
 if (_btnExpPs) {
@@ -2242,7 +2316,15 @@ if (_btnExpPs) {
         '表列金額(TWD)': typeof r.a === 'number' ? r.a : '',
         '應稅薪資': ex.taxable ?? '',
         '應發金額': ex.gross ?? '',
-        '扣款金額': ex.deduct ?? '',
+        '實發金額': ex.netPay ?? '',
+        '扣款-勞保費': ex.laborIns ?? '',
+        '扣款-健保費': ex.healthIns ?? '',
+        '扣款-所得稅預扣': ex.incomeTax ?? '',
+        '扣款-勞退自提': ex.pension ?? '',
+        '扣款-福利金/團保': ex.welfare ?? '',
+        '扣款-其他': ex.otherDeduct ?? '',
+        '扣款合計': ex.deduct ?? '',
+        '扣款明細備註': ex.deductNote ?? '',
         '獎金': ex.bonus ?? ''
       };
     });
@@ -2420,6 +2502,7 @@ function isInsuranceTabRecord(r) {
   return !!(r && String(r.s || '').trim() === '保險給付');
 }
 
+const AUTO_TRANSFER_ACCT_RE = /e財庫/i;
 const AUTO_TRANSFER_DEPOSIT_RE = /(提前解定存|解定存|定存結清|定存解約|定存中途解約|定存到期|轉定存|定存\d+萬|中解本|日幣\d+萬定存)/i;
 const AUTO_TRANSFER_REIMBURSE_RE = /(代刷|代付|代墊|墊付|代購)/i;
 const DEPOSIT_INTEREST_RE = /(定存利息|定存息|定存轉息|存單息|活存息|利息)/i;
@@ -2427,6 +2510,7 @@ const DEPOSIT_INTEREST_RE = /(定存利息|定存息|定存轉息|存單息|活�
 function isAutoTransfer(r) {
   if (!r) return false;
   const t = String(r.t || '');
+  if (AUTO_TRANSFER_ACCT_RE.test(t)) return true;
   if (typeof r.a === 'number' && r.a > 0 && AUTO_TRANSFER_REIMBURSE_RE.test(t)) return true;
   if (DEPOSIT_INTEREST_RE.test(t) && !/(提前解定存|定存結清|定存解約|定存中途解約|定存到期|轉定存|定存\d+萬|中解本)/.test(t)) return false;
   return AUTO_TRANSFER_DEPOSIT_RE.test(t);
