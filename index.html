@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v25</title>
+<title>個人理財規劃管理系統 v26</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v25</h2>
+      <h2>💰 理財管理 v26</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -284,6 +284,19 @@
             </thead>
             <tbody id="cashflowTableBody"></tbody>
           </table>
+        </div>
+        <div id="cashflowDrilldown" class="hidden" style="margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <strong id="cashflowDrillTitle" style="font-size:13px;"></strong>
+            <button class="btn btn-outline btn-sm" id="btnCloseDrilldown">收合明細</button>
+          </div>
+          <div id="cashflowDrillSummary" style="font-size:12px;color:var(--muted);margin-bottom:8px;"></div>
+          <div class="table-wrap" style="max-height:360px;overflow:auto;">
+            <table style="font-size:12px;">
+              <thead><tr><th>日期</th><th>狀態</th><th>來源</th><th>分類 / 標籤</th><th>摘要</th><th style="text-align:right;">金額(TWD折合)</th></tr></thead>
+              <tbody id="cashflowDrillBody"></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </section>
@@ -1870,8 +1883,8 @@ function renderCashflowTable() {
     return;
   }
   body.innerHTML = rows.map(x => `
-    <tr>
-      <td><strong>${escapeHtml(x.period)}</strong></td>
+    <tr style="cursor:pointer;" title="點擊展開此期間明細與排除清單" onclick="openCashflowDrilldown('${escapeHtml(x.period)}')">
+      <td><strong style="color:var(--primary);text-decoration:underline;">${escapeHtml(x.period)}</strong></td>
       <td>${fmtNum(x.cnt)}</td>
       <td class="pos">+${fmtNum(x.i)}</td>
       <td class="neg">-${fmtNum(x.e)}</td>
@@ -1881,6 +1894,80 @@ function renderCashflowTable() {
   `).join('');
 }
 
+
+
+function openCashflowDrilldown(periodLabel) {
+  const wrap = document.getElementById('cashflowDrilldown');
+  const titleEl = document.getElementById('cashflowDrillTitle');
+  const sumEl = document.getElementById('cashflowDrillSummary');
+  const bodyEl = document.getElementById('cashflowDrillBody');
+  if (!wrap || !bodyEl) return;
+
+  const range = document.getElementById('dashRange')?.value || 'active';
+  const sheet = document.getElementById('dashSheet')?.value || '';
+  const cat = document.getElementById('dashCat')?.value || '';
+  const invMode = document.getElementById('dashInvMode')?.value || 'exclude';
+  const curMode = document.getElementById('dashCurMode')?.value || 'twd_plus_usd';
+  const includeUsd = curMode === 'twd_plus_usd';
+  const usdRate = getUsdRate();
+  const jpyRate = getJpyRate();
+
+  const pStr = String(periodLabel).trim();
+  const isYear = /^\d{4}\s*年$/.test(pStr);
+  const yearNum = isYear ? pStr.replace(/\D/g, '') : '';
+
+  const matched = state.records.filter(r => {
+    if (range === 'active' && r.ar === 1) return false;
+    if (sheet && !eqIgnoreCase(r.s, sheet)) return false;
+    if (cat && !eqIgnoreCase(r.c, cat)) return false;
+    if (!r.d) return false;
+    if (isYear) return String(r.y || r.d.slice(0, 4)) === yearNum;
+    return r.d.slice(0, 7) === pStr;
+  });
+
+  const rows = matched.map(r => {
+    const isTr = r.tr === 1;
+    const isInv = isInvestmentRecord(r);
+    let twd = null;
+    if (typeof r.a === 'number') {
+      if (r.cur === 'USD') twd = includeUsd ? r.a * usdRate : null;
+      else if (r.cur === 'JPY') twd = includeUsd ? r.a * jpyRate : null;
+      else if (r.cur === 'TWD') twd = r.a;
+    }
+    let status = '納入統計';
+    let included = !isTr && twd !== null;
+    if (isTr) { status = '內部轉帳(排除)'; included = false; }
+    else if (invMode === 'exclude' && isInv) { status = '投資(排除)'; included = false; }
+    else if (invMode === 'only' && !isInv) { status = '非投資(排除)'; included = false; }
+    else if (twd === null) { status = '未計入/無金額'; included = false; }
+    return { r, twd, status, included };
+  }).sort((a, b) => (a.included === b.included ? Math.abs(b.twd || 0) - Math.abs(a.twd || 0) : (a.included ? -1 : 1)));
+
+  let incCnt = 0, incSum = 0, expSum = 0, excCnt = 0;
+  rows.forEach(x => {
+    if (x.included) {
+      incCnt++;
+      if (x.twd >= 0) incSum += x.twd; else expSum += Math.abs(x.twd);
+    } else excCnt++;
+  });
+
+  titleEl.textContent = `🔎 ${pStr} 收支明細檢核`;
+  sumEl.textContent = `納入 ${incCnt} 筆（收入 +${fmtNum(incSum)} / 支出 -${fmtNum(expSum)} / 淨額 ${incSum - expSum >= 0 ? '+' : ''}${fmtNum(incSum - expSum)}）｜已排除 ${excCnt} 筆`;
+  bodyEl.innerHTML = rows.map(({ r, twd, status, included }) => `
+    <tr style="${included ? '' : 'opacity:0.6;'}">
+      <td style="white-space:nowrap;">${escapeHtml(r.d || '')}</td>
+      <td style="white-space:nowrap;font-weight:600;color:${included ? 'var(--pos)' : 'var(--muted)'};">${escapeHtml(status)}</td>
+      <td>${escapeHtml(r.s || '')}</td>
+      <td>${escapeHtml((r.c || '') + (r.tag ? ' / ' + r.tag : ''))}</td>
+      <td>${escapeHtml(r.t || '')}</td>
+      <td style="text-align:right;white-space:nowrap;" class="${(twd || 0) < 0 ? 'neg' : 'pos'}">${twd !== null ? (twd >= 0 ? '+' : '') + fmtNum(twd) : '-'}</td>
+    </tr>
+  `).join('');
+  wrap.classList.remove('hidden');
+  wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+const _btnCloseDrill = document.getElementById('btnCloseDrilldown');
+if (_btnCloseDrill) _btnCloseDrill.onclick = () => document.getElementById('cashflowDrilldown')?.classList.add('hidden');
 
 // === Stocks P&L Summary Tab ===
 ['stockSearch', 'stockAccount', 'stockScope', 'stockCur', 'stockRange', 'stockYear', 'stockSort'].forEach(id => {
@@ -1898,8 +1985,9 @@ function extractTickerFromRecord(r) {
 const INV_CAT_RE = /(投資|股票|基金|期貨|美股|台股|證券|證卷|交割|股利|配息|除息|申購|贖回|選擇權|權證|債券|\bfidelity\b|\bfirstrade\b|複委託|\betf\b|\bibkr\b|\bschwab\b)/i;
 const INV_SRC_RE = /(投資|股票|基金|期貨|證券|證卷|券商|fidelity|firstrade|複委託|富邦期貨|凱基期貨|元大證|凱基證|富邦證|永豐證|國泰證|群益|中信證|玉山證|元富|兆豐證|台新證|華南證|第一金證|基富通|鉅亨|中租基金|ibkr|interactive\s*brokers|schwab|td\s*ameritrade|vanguard)/i;
 const INV_TAG_RE = /(投資|股票|基金|期貨|配息|現金股利|股票股利|股利|除息|配股|交割|申購|贖回|賣股|買股|已實現|證券|證卷|債券|選擇權|權證|\betf\b)/i;
-const INV_TEXT_RE = /(\bfidelity\b|\bfirstrade\b|複委託|富邦期貨|凱基期貨|基金申購|基金贖回|基金配息|股票申購|股票賣出|股票買進|股票交割|股票退款|股票股利|現金股利|股利|配息|除息|配股|交割款|交割|股款|券款|證交稅|證券交易|證券款|證卷|現賣|現買|出售股票|賣股|買股|申購退款|申購|贖回|平倉|保證金|期貨|選擇權|權證|已實現損益|投資損益|投資型保單|中籤|\betf\b|\bt\+2\b)/i;
+const INV_TEXT_RE = /(\bfidelity\b|\bfirstrade\b|複委託|富邦期貨|凱基期貨|富邦期(?!貨?房)|凱基期|基金申購|基金贖回|基金配息|股票申購|股票賣出|股票買進|股票交割|股票退款|股票股利|現金股利|股利|配息|除息|配股|交割款|交割|股款|券款|證交稅|證券交易|證券款|證卷|現賣|現買|出售股票|賣股|買股|申購退款|申購|贖回|平倉|保證金|期貨|選擇權|權證|已實現損益|投資損益|投資型保單|中籤|\betf\b|\bt\+2\b|\d+\s*股|貝萊德|瀚亞|環球資產|\bagi7\b|\bai57\b|安聯|野村|聯博|施羅德|富蘭克林|摩根|景順)/i;
 const INV_TRADE_VERB_RE = /(賣出|買進)(?!.*(?:二手|舊物|家具|手機|電腦|相機|汽?車|腳踏車|書籍?))/i;
+const INV_DEPOSIT_ONLY_RE = /(定存|提前解定存|定存轉息|定存利息|活存息|存單息|日幣\d+萬)/i;
 
 function hasInvestmentExtra(r) {
   if (!r || !r.extra || typeof r.extra !== 'object') return false;
@@ -1916,11 +2004,13 @@ function isInvestmentRecord(r) {
   const s = String(r.s || '');
   const tg = String(r.tag || '');
   const t = String(r.t || '');
+  // Time deposits / bank interest should stay in regular cashflow even if tagged "投資/換匯"
+  const hasExplicitAssetText = INV_TEXT_RE.test(t) || INV_TRADE_VERB_RE.test(t);
+  if (INV_DEPOSIT_ONLY_RE.test(t) && !hasExplicitAssetText && !INV_SRC_RE.test(s)) return false;
   if (INV_CAT_RE.test(c)) return true;
   if (INV_SRC_RE.test(s)) return true;
   if (INV_TAG_RE.test(tg)) return true;
-  if (INV_TEXT_RE.test(t)) return true;
-  if (INV_TRADE_VERB_RE.test(t)) return true;
+  if (hasExplicitAssetText) return true;
   return false;
 }
 
