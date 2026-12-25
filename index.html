@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v35</title>
+<title>個人理財規劃管理系統 v36</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v35</h2>
+      <h2>💰 理財管理 v36</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -829,10 +829,14 @@ const DEFAULT_ACCOUNTS = [
   { id: 'acct_first_twd', name: '一銀（台幣活存）', sheet: '一銀', cur: 'TWD', type: '活存', baseBal: 281206, baseDate: '2026-11-05', autoTrack: true, note: '薪轉主帳戶' },
   { id: 'acct_kgi_twd', name: '凱基銀（台幣活存）', sheet: '凱基銀', cur: 'TWD', type: '活存', baseBal: 113498, baseDate: '2026-12-16', autoTrack: true, note: '台股交割戶' },
   { id: 'acct_sinopac_td', name: '永豐銀行（台幣定存）', sheet: '永豐銀行', cur: 'TWD', type: '定存', baseBal: 107415, baseDate: '2026-08-24', autoTrack: false, note: '1Y 1.715% 機動利率' },
-  { id: 'acct_ctbc_twd', name: '中信銀（台幣活存）', sheet: '中信銀', cur: 'TWD', type: '活存', baseBal: 73516, baseDate: '2026-10-12', autoTrack: true, note: '' },
+  { id: 'acct_ctbc_twd', name: '中信銀（台幣活存）', sheet: '中信銀', cur: 'TWD', type: '活存', baseBal: 40674, baseDate: '2026-12-22', autoTrack: true, note: '證券活儲 03453**6178*' },
   { id: 'acct_cathay_twd', name: '國泰世華（台幣活存）', sheet: '國泰世華', cur: 'TWD', type: '活存', baseBal: 73012, baseDate: '2026-10-15', autoTrack: true, note: '' },
   { id: 'acct_esun_twd', name: '玉山銀行（台幣活存）', sheet: '玉山銀行', cur: 'TWD', type: '活存', baseBal: 60562, baseDate: '2026-09-22', autoTrack: true, note: '' },
   { id: 'acct_fubon_twd', name: '富邦銀（台幣活存）', sheet: '富邦銀', cur: 'TWD', type: '活存', baseBal: 6536, baseDate: '2026-10-20', autoTrack: true, note: '房貸扣款戶' },
+  { id: 'acct_ctbc_jpy_sav', name: '中信銀外幣（日圓活存）', sheet: '中信銀外幣', cur: 'JPY', type: '活存', baseBal: 769, baseDate: '2026-12-22', autoTrack: true, note: '03413**4342*' },
+  { id: 'acct_ctbc_jpy_td', name: '中信銀外幣（日圓定存）', sheet: '中信銀外幣', cur: 'JPY', type: '定存', baseBal: 1522755, baseDate: '2026-12-22', autoTrack: false, note: '0.300% 2026/07/02–2027/01/02' },
+  { id: 'acct_ctbc_usd_sav', name: '中信銀外幣（美元活存）', sheet: '中信銀外幣', cur: 'USD', type: '活存', baseBal: 0.34, baseDate: '2026-12-22', autoTrack: true, note: '03413**4342*' },
+  { id: 'acct_ctbc_cny_sav', name: '中信銀外幣（人民幣活存）', sheet: '中信銀外幣', cur: 'CNY', type: '活存', baseBal: 0.11, baseDate: '2026-12-22', autoTrack: true, note: '03413**4342*' },
   { id: 'acct_esun_jpy_sav', name: '玉山銀行（日圓活存）', sheet: '玉山銀行', cur: 'JPY', type: '活存', baseBal: 404947, baseDate: '2026-10-03', autoTrack: true, note: '日圓活期存款' },
   { id: 'acct_esun_jpy_td', name: '玉山銀行（日圓定存）', sheet: '玉山銀行', cur: 'JPY', type: '定存', baseBal: 7300000, baseDate: '2026-10-03', autoTrack: false, note: '90萬+400萬+100萬+100萬+40萬 (0.15%)' },
   { id: 'acct_fidelity_usd', name: 'Fidelity（美金現金）', sheet: 'Fidelity', cur: 'USD', type: '證券/美股', baseBal: 0, baseDate: '2026-12-18', autoTrack: true, note: '可點校準填入目前美金現金餘額' }
@@ -842,6 +846,48 @@ function ensureAccountsInitialized() {
   if (!Array.isArray(state.accounts) || state.accounts.length === 0) {
     state.accounts = DEFAULT_ACCOUNTS.map(a => ({ ...a }));
   }
+}
+
+
+function syncAccountsFromImportedJson(parsedObj) {
+  if (!parsedObj || Array.isArray(parsedObj)) return false;
+  let updated = false;
+  // Priority 1: explicit accounts array
+  if (Array.isArray(parsedObj.accounts) && parsedObj.accounts.length > 0) {
+    state.accounts = parsedObj.accounts.map(a => ({ ...a }));
+    updated = true;
+  }
+  // Priority 2: meta.accountSnapshots (e.g. CTBC_20261222)
+  const snaps = parsedObj.meta && parsedObj.meta.accountSnapshots;
+  if (snaps && typeof snaps === 'object') {
+    ensureAccountsInitialized();
+    for (const snap of Object.values(snaps)) {
+      if (!snap || !Array.isArray(snap.accounts)) continue;
+      const asOf = snap.asOfDate || new Date().toISOString().slice(0, 10);
+      for (const sa of snap.accounts) {
+        if (!sa || !sa.name) continue;
+        const idx = state.accounts.findIndex(x =>
+          x.name === sa.name ||
+          (sa.sheet && eqIgnoreCase(x.sheet, sa.sheet) && eqIgnoreCase(x.cur || 'TWD', sa.cur || 'TWD') && (x.type || '活存') === (sa.type || '活存'))
+        );
+        const mapped = {
+          id: idx >= 0 ? state.accounts[idx].id : ('acct_snap_' + Math.random().toString(36).slice(2, 8)),
+          name: sa.name,
+          sheet: sa.sheet || '',
+          cur: (sa.cur || 'TWD').toUpperCase(),
+          type: sa.type || '活存',
+          baseBal: Number(sa.balance !== undefined ? sa.balance : sa.baseBal) || 0,
+          baseDate: asOf,
+          autoTrack: sa.autoTrack !== undefined ? !!sa.autoTrack : (sa.type !== '定存'),
+          note: sa.note || (sa.period ? `${sa.rate || ''}% ${sa.period}`.trim() : (sa.account || ''))
+        };
+        if (idx >= 0) state.accounts[idx] = mapped;
+        else state.accounts.push(mapped);
+        updated = true;
+      }
+    }
+  }
+  return updated;
 }
 
 function calcAccountLiveBalance(acct) {
@@ -1409,8 +1455,10 @@ document.getElementById('importEncLogin').onchange = async e => {
       state = {
         records: rawRecords.map(r => normalizeImportedRecord(r, idCounter++)),
         meta: (!Array.isArray(pkg) && pkg && pkg.meta) ? pkg.meta : { source: file.name },
-        geminiKey: ''
+        geminiKey: '',
+        accounts: []
       };
+      syncAccountsFromImportedJson(pkg);
       cryptoKey = null;
       authSalt = null;
       isUnencryptedSession = true;
@@ -3690,6 +3738,7 @@ async function applyJsonTextImport(rawText, mode, statusEl) {
     state.records = rawRecords.map(r => normalizeImportedRecord(r, idCounter++));
     normalizeAllStateRecords();
     state.meta = { ...(state.meta || {}), ...metaObj };
+    const acctSyncedOw = syncAccountsFromImportedJson(parsed);
     await persistVault();
     populateFilters(); renderDashboard(); renderStocks(); renderRecords();
     return `✅ 已整包覆蓋匯入 ${fmtNum(state.records.length)} 筆資料（已加密存入本機）！`;
@@ -3716,6 +3765,7 @@ async function applyJsonTextImport(rawText, mode, statusEl) {
     if (metaObj.source) {
       state.meta = { ...(state.meta || {}), lastMergedSource: metaObj.source };
     }
+    const acctSyncedMg = syncAccountsFromImportedJson(parsed);
     await persistVault();
     populateFilters(); renderDashboard(); renderStocks(); renderRecords();
     return `✅ 合併完成：新增 ${fmtNum(addedCount)} 筆，自動過濾重複 ${fmtNum(skippedCount)} 筆（目前共 ${fmtNum(state.records.length)} 筆）！`;
@@ -3905,6 +3955,7 @@ if (_btnImpShortcut && _inpShortcut) {
           <option value="TWD"${a.cur==='TWD'?' selected':''}>TWD</option>
           <option value="JPY"${a.cur==='JPY'?' selected':''}>JPY</option>
           <option value="USD"${a.cur==='USD'?' selected':''}>USD</option>
+          <option value="CNY"${a.cur==='CNY'?' selected':''}>CNY</option>
         </select>
         <select class="ae-type" style="padding:6px 6px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:12px;">
           <option value="活存"${a.type==='活存'?' selected':''}>活存</option>
