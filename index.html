@@ -512,6 +512,7 @@
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" id="btnAddInsurance">＋ 新增理賠紀錄</button>
             <button class="btn btn-outline btn-sm" id="btnExportInsuranceXlsx">📥 匯出保險理賠 .xlsx</button>
+            <button class="btn btn-outline btn-sm" id="btnExportInsuranceJson">📄 匯出保險理賠 .json</button>
           </div>
         </div>
         <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">
@@ -677,6 +678,18 @@
           <button type="button" class="btn btn-outline" id="btnClearPastedJson">清空文字框</button>
         </div>
         <div id="pasteImportStatus" style="margin-top:8px;font-size:13px;color:var(--success);"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">1-C. 匯入 iPhone 捷徑暫存（批次 .json）</div>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:10px;">
+          可一次選取多個捷徑產出的暫存檔（例如 <code>FinanceManager/inbox/tx_*.json</code>），自動補上 <code>id</code>、預設來源為 <code>iPhone捷徑</code>，並依「日期 + 金額 + 摘要」去重合併。
+        </p>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <input type="file" id="shortcutInboxFiles" accept=".json,application/json" multiple style="flex:1;min-width:220px;">
+          <button type="button" class="btn btn-primary" id="btnImportShortcutInbox">📱 匯入捷徑暫存</button>
+        </div>
+        <div id="shortcutImportStatus" style="margin-top:8px;font-size:13px;color:var(--success);"></div>
       </div>
 
       <div class="card">
@@ -3794,10 +3807,72 @@ function exportJson(rows, filename, wrapMeta = false) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 }
-document.getElementById('btnExportAllXlsx').onclick = () => exportXlsx(state.records, 'Finance_All_Records.xlsx');
-document.getElementById('btnExportFilteredXlsx').onclick = () => exportXlsx(getFilteredRecords(), 'Finance_Filtered_Records.xlsx');
-document.getElementById('btnExportAllJson').onclick = () => exportJson(state.records, 'Finance_All_Records.json', true);
-document.getElementById('btnExportFilteredJson').onclick = () => exportJson(getFilteredRecords(), 'Finance_Filtered_Records.json', true);
+function getTodayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
+document.getElementById('btnExportAllXlsx').onclick = () => exportXlsx(state.records, `Finance_All_Records_${getTodayIso()}.xlsx`);
+document.getElementById('btnExportFilteredXlsx').onclick = () => exportXlsx(getFilteredRecords(), `Finance_Filtered_Records_${getTodayIso()}.xlsx`);
+document.getElementById('btnExportAllJson').onclick = () => exportJson(state.records, `Finance_All_Records_${getTodayIso()}.json`, true);
+document.getElementById('btnExportFilteredJson').onclick = () => exportJson(getFilteredRecords(), `Finance_Filtered_Records_${getTodayIso()}.json`, true);
+
+const _btnExpInsJson = document.getElementById('btnExportInsuranceJson');
+if (_btnExpInsJson) {
+  _btnExpInsJson.onclick = () => exportJson(getInsuranceRecords(), `Finance_Insurance_Claims_${getTodayIso()}.json`, true);
+}
+
+const _btnImpShortcut = document.getElementById('btnImportShortcutInbox');
+const _inpShortcut = document.getElementById('shortcutInboxFiles');
+if (_btnImpShortcut && _inpShortcut) {
+  _btnImpShortcut.onclick = async () => {
+    const st = document.getElementById('shortcutImportStatus');
+    const files = [...(_inpShortcut.files || [])];
+    if (!files.length) {
+      if (st) { st.style.color = 'var(--danger)'; st.textContent = '❌ 請先選取一個或多個捷徑 .json 暫存檔。'; }
+      return;
+    }
+    const seen = new Set(state.records.map(makeDedupKey));
+    let nextId = Math.max(0, ...state.records.map(x => x.id || 0)) + 1;
+    let addedCount = 0, skippedCount = 0, fileErrs = 0;
+    const toAdd = [];
+
+    for (const f of files) {
+      try {
+        let cleaned = (await f.text()).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+        const parsed = JSON.parse(cleaned);
+        const rawList = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.records) ? parsed.records : [parsed]);
+        for (const item of rawList) {
+          if (!item || typeof item !== 'object') continue;
+          const withSrc = { ...item, s: item.s || 'iPhone捷徑' };
+          const norm = normalizeImportedRecord(withSrc, nextId);
+          const key = makeDedupKey(norm);
+          if (seen.has(key)) {
+            skippedCount++;
+          } else {
+            seen.add(key);
+            toAdd.push(norm);
+            nextId++;
+            addedCount++;
+          }
+        }
+      } catch {
+        fileErrs++;
+      }
+    }
+
+    if (toAdd.length) {
+      state.records = [...state.records, ...toAdd];
+      normalizeAllStateRecords();
+      await persistVault();
+      populateFilters();
+      renderDashboard(); renderStocks(); renderPayslips(); renderInsurance(); renderRecords();
+    }
+    if (st) {
+      st.style.color = fileErrs ? 'var(--warning)' : 'var(--success)';
+      st.textContent = `✅ 處理 ${files.length} 個檔案：新增 ${fmtNum(addedCount)} 筆、略過重複 ${fmtNum(skippedCount)} 筆${fileErrs ? `、解析失敗 ${fileErrs} 個` : ''}。`;
+    }
+    _inpShortcut.value = '';
+  };
+}
 
 ['authPass', 'authPassConfirm'].forEach(id => {
   const el = document.getElementById(id);
