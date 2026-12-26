@@ -3326,7 +3326,7 @@ document.getElementById('btnSaveModal').onclick = async () => {
   }
   await persistVault();
   document.getElementById('recordModal').classList.add('hidden');
-  populateFilters(); renderRecords(); renderDashboard(); renderStocks(); renderPayslips(); renderInsurance(); renderStocks();
+  populateFilters(); renderRecords(); renderDashboard(); renderStocks(); renderPayslips(); renderInsurance();
 };
 
 // === AI Search & Gemini Integration (Natural Language + Date Parser) ===
@@ -3848,7 +3848,7 @@ function exportXlsx(rows, filename) {
 }
 function exportJson(rows, filename, wrapMeta = false) {
   const payload = wrapMeta
-    ? { version: 'v35', exportedAt: new Date().toISOString(), count: rows.length, records: rows }
+    ? { version: 'v36', exportedAt: new Date().toISOString(), count: rows.length, records: rows }
     : rows;
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const a = document.createElement('a');
