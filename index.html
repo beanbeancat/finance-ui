@@ -1426,21 +1426,28 @@ async function initAuthUI() {
 }
 
 let pendingLegacyV6Pkg = null;
+let pendingEncPkg = null;
 
 document.getElementById('authSubmitBtn').onclick = async () => {
   const p = document.getElementById('authPass').value;
   const msg = document.getElementById('authMsg');
+  msg.style.color = 'var(--danger)';
   msg.textContent = '';
   if (p.length < 6) { msg.textContent = '密碼至少 6 碼。'; return; }
 
-  const existing = await idbGet('vaultPkg');
+  // 優先使用記憶體中剛匯入的 .enc，避免 IndexedDB 被阻擋時誤判為「初始化新帳號」
+  let existing = pendingEncPkg;
+  if (!existing) {
+    try { existing = await idbGet('vaultPkg'); } catch {}
+  }
+
   if (!existing) {
     const p2 = document.getElementById('authPassConfirm').value;
     if (p !== p2) { msg.textContent = '兩次密碼不一致。'; return; }
     authSalt = crypto.getRandomValues(new Uint8Array(16));
     cryptoKey = await deriveKey(p, authSalt);
     state = { records: [], meta: { authMode: 'password_only' }, geminiKey: '' };
-    await persistVault();
+    try { await persistVault(); } catch {}
     enterApp();
   } else {
     try {
@@ -1448,6 +1455,7 @@ document.getElementById('authSubmitBtn').onclick = async () => {
       state = res.data;
       cryptoKey = res.key;
       authSalt = res.saltBytes;
+      pendingEncPkg = null;
       enterApp();
     } catch {
       const legacyUser = prompt('此資料可能是舊版（v6）以「帳號＋密碼」加密的。若您有設定舊帳號，請輸入舊帳號（沒有請按取消）：');
@@ -1458,7 +1466,8 @@ document.getElementById('authSubmitBtn').onclick = async () => {
           state.meta = { ...(state.meta || {}), authMode: 'password_only', migratedFromV6User: legacyUser.trim() };
           authSalt = crypto.getRandomValues(new Uint8Array(16));
           cryptoKey = await deriveKey(p, authSalt);
-          await persistVault();
+          pendingEncPkg = null;
+          try { await persistVault(); } catch {}
           alert('已成功以舊版帳號＋密碼解密，並自動升級為「只需密碼」加密儲存！');
           enterApp();
           return;
@@ -1475,17 +1484,25 @@ document.getElementById('authSubmitBtn').onclick = async () => {
 document.getElementById('importEncLogin').onchange = async e => {
   const file = e.target.files[0];
   if (!file) return;
-  const txt = await file.text();
+  const msg = document.getElementById('authMsg');
+  msg.style.color = 'var(--muted)';
+  msg.textContent = '正在讀取檔案...';
   try {
-    const pkg = JSON.parse(txt);
-    if (pkg.ct && pkg.salt && pkg.iv) {
-      await idbSet('vaultPkg', pkg);
-      alert('已載入加密備份檔！請輸入原本的密碼登入（若為舊版帳號密碼加密，輸入密碼後會再詢問舊帳號）。');
-      location.reload();
+    const txt = await file.text();
+    const pkg = JSON.parse(txt.trim());
+    if (pkg && !Array.isArray(pkg) && pkg.ct && pkg.salt && pkg.iv) {
+      pendingEncPkg = pkg;
+      try { await idbSet('vaultPkg', pkg); } catch {}
+      document.getElementById('authPassConfirmWrap').classList.add('hidden');
+      document.getElementById('authSubtitle').textContent = `已載入 ${file.name}，請輸入原本的密碼解密登入。`;
+      document.getElementById('authSubmitBtn').textContent = '解密並登入';
+      msg.style.color = 'var(--success)';
+      msg.textContent = '已載入加密備份檔！請直接輸入密碼並點擊「解密並登入」。';
     } else {
       const rawRecords = Array.isArray(pkg) ? pkg : (Array.isArray(pkg.records) ? pkg.records : null);
       if (!rawRecords) {
-        alert('JSON 格式不符：請提供加密備份檔（.enc），或包含 records 陣列／紀錄陣列的未加密 JSON 檔。');
+        msg.style.color = 'var(--danger)';
+        msg.textContent = 'JSON 格式不符：請提供加密備份檔（.enc），或包含 records 陣列／紀錄陣列的未加密 JSON 檔。';
         return;
       }
       let idCounter = 1;
@@ -1503,12 +1520,12 @@ document.getElementById('importEncLogin').onchange = async e => {
       alert(`已直接載入未加密資料（共 ${fmtNum(state.records.length)} 筆）！\n提醒：點選右上角「💾 匯出加密備份」時，系統會跳出對話框請您輸入密碼進行加密。`);
     }
   } catch (err) {
-    alert('檔案格式錯誤：' + err.message);
+    msg.style.color = 'var(--danger)';
+    msg.textContent = '檔案格式錯誤：' + err.message;
   } finally {
     e.target.value = '';
   }
 };
-
 document.getElementById('btnLock').onclick = () => { location.reload(); };
 
 function enterApp() {
