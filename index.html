@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v42</title>
+<title>個人理財規劃管理系統 v43</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v42</h2>
+      <h2>💰 理財管理 v43</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -2822,9 +2822,9 @@ function extractTickerFromRecord(r) {
 const INV_CAT_RE = /(投資|股票|基金|期貨|美股|台股|證券|證卷|交割|股利|配息|除息|申購|贖回|選擇權|權證|債券|\bfidelity\b|\bfirstrade\b|複委託|\betf\b|\bibkr\b|\bschwab\b)/i;
 const INV_SRC_RE = /(投資|股票|基金|期貨|證券|證卷|券商|fidelity|firstrade|複委託|富邦期貨|凱基期貨|元大證|凱基證|富邦證|永豐證|國泰證|群益|中信證|玉山證|元富|兆豐證|台新證|華南證|第一金證|基富通|鉅亨|中租基金|ibkr|interactive\s*brokers|schwab|td\s*ameritrade|vanguard)/i;
 const INV_TAG_RE = /(投資|股票|基金|期貨|配息|現金股利|股票股利|股利|除息|配股|交割|申購|贖回|賣股|買股|已實現|證券|證卷|債券|選擇權|權證|\betf\b)/i;
-const INV_TEXT_RE = /(\bfidelity\b|\bfirstrade\b|複委託|富邦期貨|凱基期貨|富邦期(?!貨?房)|凱基期|基金申購|基金贖回|基金配息|股票申購|股票賣出|股票買進|股票交割|股票退款|股票股利|現金股利|股利|配息|除息|配股|交割款|交割|股款|券款|證交稅|證券交易|證券款|證卷|現賣|現買|出售股票|賣股|買股|申購退款|申購|贖回|平倉|保證金|期貨|選擇權|權證|已實現損益|投資損益|投資型保單|中籤|\betf\b|\bt\+2\b|\d+\s*股|貝萊德|瀚亞|環球資產|\bagi7\b|\bai57\b|安聯|野村|聯博|施羅德|富蘭克林|摩根|景順)/i;
+const INV_TEXT_RE = /(\bfidelity\b|\bfirstrade\b|複委託|富邦期貨|凱基期貨|富邦期(?!貨?房)|凱基期|基金申購|基金贖回|基金配息|股票申購|股票賣出|股票買進|股票交割|股票退款|股票股利|現金股利|股利|配息|除息|配股|交割款|交割|股款|券款|證交稅|證券交易|證券款|證卷|現賣|現買|出售股票|賣股|買股|申購退款|申購|贖回|平倉|保證金|期貨|選擇權|權證|已實現損益|投資損益|投資型保單|中籤|\betf\b|\bt\+2\b|\d+\s*股|貝萊德|瀚亞|環球資產|環資|日動股|\bagi7\b|\bai57\b|安聯|野村|聯博|施羅德|富蘭克林|摩根|景順)/i;
 const INV_TRADE_VERB_RE = /(賣出|買進)(?!.*(?:二手|舊物|家具|手機|電腦|相機|汽?車|腳踏車|書籍?))/i;
-const INV_DEPOSIT_ONLY_RE = /(定存|提前解定存|定存轉息|定存利息|活存息|存單息|日幣\d+萬)/i;
+const INV_DEPOSIT_ONLY_RE = /(定存|提前解定存|定存轉息|定存利息|活存息|存單息|日幣\d+萬|買日幣|卡款扣繳|信用卡扣款|連結帳戶交易|一銀轉入)/i;
 
 function hasInvestmentExtra(r) {
   if (!r || !r.extra || typeof r.extra !== 'object') return false;
@@ -2843,9 +2843,12 @@ function isFuturesRecord(r) {
 function isExcludedInvSummaryRow(r) {
   if (!r) return false;
   if (isFuturesRecord(r)) return false;
+  const s = String(r.s || '').trim();
   const lbl = getInvestmentLabel(r);
   if (lbl === '投資損益') return true;
-  if (lbl === '元大銀外幣') return true;
+  if (lbl === '元大銀外幣' || s === '元大銀外幣') return true;
+  if (s === '富邦銀外幣' || lbl === '富邦銀外幣') return true;
+  if (s === '永豐銀行' || s === '永豐銀' || lbl === '永豐銀行' || lbl === '永豐銀') return true;
   if (/中信/.test(lbl)) return true;
   return false;
 }
@@ -2962,7 +2965,7 @@ function getStockYearlyAggregates() {
     }
     const item = yMap.get(key);
     item.count++;
-    if (typeof r.a === 'number' && !Number.isNaN(r.a) && !isEffectiveTransfer(r)) {
+    if (typeof r.a === 'number' && !Number.isNaN(r.a) && (isFuturesRecord(r) || !isEffectiveTransfer(r))) {
       const val = r.a * mult;
       item.cashNetTwd += val;
       if (val < 0) item.outflowTwd += Math.abs(val);
@@ -3018,7 +3021,7 @@ function getStockAggregates() {
     const item = map.get(key);
     item.count++;
     if (isKids) item.hasKids = true;
-    if (typeof r.a === 'number' && !Number.isNaN(r.a) && !isEffectiveTransfer(r)) {
+    if (typeof r.a === 'number' && !Number.isNaN(r.a) && (isFuturesRecord(r) || !isEffectiveTransfer(r))) {
       item.cashNet += r.a;
       if (r.a < 0) item.outflow += Math.abs(r.a);
       else item.inflow += r.a;
@@ -4036,7 +4039,7 @@ function exportXlsx(rows, filename) {
 }
 function exportJson(rows, filename, wrapMeta = false) {
   const payload = wrapMeta
-    ? { version: 'v42', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
+    ? { version: 'v43', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
     : rows;
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const a = document.createElement('a');
