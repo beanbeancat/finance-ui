@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v36</title>
+<title>個人理財規劃管理系統 v37</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v36</h2>
+      <h2>💰 理財管理 v37</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -373,6 +373,11 @@
         <div class="kpi-card"><div class="kpi-label">台幣現金流淨額（TWD）</div><div class="kpi-val" id="stkKpiTwdNet">0</div></div>
         <div class="kpi-card"><div class="kpi-label">美金現金流淨額（USD）</div><div class="kpi-val" id="stkKpiUsdNet">0</div></div>
         <div class="kpi-card"><div class="kpi-label">日圓現金流淨額（JPY）</div><div class="kpi-val" id="stkKpiJpyNet">0</div></div>
+        <div class="kpi-card">
+          <div class="kpi-label">尚未回本金額加總（投入＞收回，折合台幣）</div>
+          <div class="kpi-val neg" id="stkKpiUnrecoveredTwd">0</div>
+          <div id="stkKpiUnrecoveredSub" style="font-size:11px;color:var(--muted);margin-top:2px;"></div>
+        </div>
       </div>
 
       <div class="card" id="fidelitySummaryCard" style="padding:12px 14px;">
@@ -658,7 +663,7 @@
         <div class="field" style="margin-bottom:10px;">
           <label for="jsonImportMode">JSON 匯入模式（僅適用於 <code>.json</code> 檔）：</label>
           <select id="jsonImportMode" style="max-width:420px;">
-            <option value="merge">合併新增（自動依「日期 + 金額 + 摘要」過濾重複，保留既有資料）</option>
+            <option value="merge">合併新增（自動依「日期 + 幣別 + 金額」過濾重複，保留既有資料）</option>
             <option value="overwrite">整包覆蓋（清空並以新 JSON 完整取代目前資料）</option>
           </select>
         </div>
@@ -674,7 +679,7 @@
         <div class="field" style="margin-bottom:8px;">
           <label for="pasteImportMode">貼上匯入模式：</label>
           <select id="pasteImportMode" style="max-width:420px;">
-            <option value="merge">合併新增（自動依「日期 + 金額 + 摘要」過濾重複，保留既有資料）</option>
+            <option value="merge">合併新增（自動依「日期 + 幣別 + 金額」過濾重複，保留既有資料）</option>
             <option value="overwrite">整包覆蓋（清空並以貼入的 JSON 完整取代目前資料）</option>
           </select>
         </div>
@@ -691,7 +696,7 @@
       <div class="card">
         <div class="card-title">1-C. 匯入 iPhone 捷徑暫存（批次 .json）</div>
         <p style="font-size:13px;color:var(--muted);margin-bottom:10px;">
-          可一次選取多個捷徑產出的暫存檔（例如 <code>FinanceManager/inbox/tx_*.json</code>），自動補上 <code>id</code>、預設來源為 <code>iPhone捷徑</code>，並依「日期 + 金額 + 摘要」去重合併。
+          可一次選取多個捷徑產出的暫存檔（例如 <code>FinanceManager/inbox/tx_*.json</code>），自動補上 <code>id</code>、預設來源為 <code>iPhone捷徑</code>，並依「日期 + 幣別 + 金額」去重合併。
         </p>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <input type="file" id="shortcutInboxFiles" accept=".json,application/json" multiple style="flex:1;min-width:220px;">
@@ -3027,12 +3032,20 @@ function renderStocks() {
   const usdRate = getUsdRate();
   const jpyRate = getJpyRate();
   let sumPnlTwd = 0, sumDivTwd = 0, sumTwdNet = 0, sumUsdNet = 0, sumJpyNet = 0;
+  let unrecTwd = 0, unrecUsd = 0, unrecJpy = 0, unrecTotalTwd = 0;
   list.forEach(x => {
     sumPnlTwd += x.twdPnl;
     sumDivTwd += x.twdDiv;
     if (x.cur === 'TWD') sumTwdNet += x.cashNet;
     else if (x.cur === 'USD') sumUsdNet += x.cashNet;
     else if (x.cur === 'JPY') sumJpyNet += x.cashNet;
+    if (x.cashNet < 0) {
+      const gap = Math.abs(x.cashNet);
+      if (x.cur === 'TWD') unrecTwd += gap;
+      else if (x.cur === 'USD') unrecUsd += gap;
+      else if (x.cur === 'JPY') unrecJpy += gap;
+      unrecTotalTwd += Math.abs(x.twdNet);
+    }
   });
 
   document.getElementById('stkKpiTickers').textContent = fmtNum(list.length);
@@ -3050,6 +3063,14 @@ function renderStocks() {
   if (jpyEl) {
     jpyEl.textContent = fmtNum(sumJpyNet) + ' JPY';
     jpyEl.className = 'kpi-val ' + (sumJpyNet >= 0 ? 'pos' : 'neg');
+  }
+  const unrecEl = document.getElementById('stkKpiUnrecoveredTwd');
+  const unrecSub = document.getElementById('stkKpiUnrecoveredSub');
+  if (unrecEl) {
+    unrecEl.textContent = fmtNum(unrecTotalTwd) + ' TWD';
+  }
+  if (unrecSub) {
+    unrecSub.textContent = `TWD ${fmtNum(unrecTwd)} / USD ${unrecUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / JPY ${fmtNum(unrecJpy)}`;
   }
 
   renderFidelitySummaryCard();
@@ -3680,9 +3701,9 @@ document.getElementById('btnCallGemini').onclick = async () => {
 // === Import & Export ===
 function makeDedupKey(r) {
   const d = String(r.d || '').trim();
+  const cur = String(r.cur || 'TWD').trim().toUpperCase();
   const a = (typeof r.a === 'number' && !Number.isNaN(r.a)) ? String(r.a) : '';
-  const t = String(r.t || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  return `${d}||${a}||${t}`;
+  return `${d}||${cur}||${a}`;
 }
 
 function normalizeImportedRecord(raw, nextId) {
@@ -3735,11 +3756,23 @@ document.getElementById('importFile').onchange = async e => {
         }
       });
     });
-    state.records = [...state.records, ...added];
+    const seenXlsx = new Set(state.records.map(makeDedupKey));
+    const uniqueAdded = [];
+    let skippedXlsx = 0;
+    for (const item of added) {
+      const k = makeDedupKey(item);
+      if (seenXlsx.has(k)) {
+        skippedXlsx++;
+      } else {
+        seenXlsx.add(k);
+        uniqueAdded.push(item);
+      }
+    }
+    state.records = [...state.records, ...uniqueAdded];
     normalizeAllStateRecords();
     await persistVault();
     populateFilters(); renderDashboard(); renderStocks(); renderRecords();
-    st.textContent = `✅ 成功從 Excel 新增 ${fmtNum(added.length)} 筆資料！`;
+    st.textContent = `✅ 成功從 Excel 新增 ${fmtNum(uniqueAdded.length)} 筆資料，略過同日同金額重複 ${fmtNum(skippedXlsx)} 筆！`;
     e.target.value = '';
   } else {
     try {
@@ -3903,7 +3936,7 @@ function exportXlsx(rows, filename) {
 }
 function exportJson(rows, filename, wrapMeta = false) {
   const payload = wrapMeta
-    ? { version: 'v36', exportedAt: new Date().toISOString(), count: rows.length, records: rows }
+    ? { version: 'v37', exportedAt: new Date().toISOString(), count: rows.length, records: rows }
     : rows;
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const a = document.createElement('a');
