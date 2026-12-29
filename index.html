@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v38</title>
+<title>個人理財規劃管理系統 v39</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v38</h2>
+      <h2>💰 理財管理 v39</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -373,15 +373,35 @@
         <div class="kpi-card"><div class="kpi-label">台幣現金流淨額（TWD）</div><div class="kpi-val" id="stkKpiTwdNet">0</div></div>
         <div class="kpi-card"><div class="kpi-label">美金現金流淨額（USD）</div><div class="kpi-val" id="stkKpiUsdNet">0</div></div>
         <div class="kpi-card"><div class="kpi-label">日圓現金流淨額（JPY）</div><div class="kpi-val" id="stkKpiJpyNet">0</div></div>
-        <div class="kpi-card">
-          <div class="kpi-label" style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
-            <span>尚未回本金額加總</span>
-            <label style="font-size:11px;font-weight:400;display:inline-flex;align-items:center;gap:3px;cursor:pointer;white-space:nowrap;">
-              <input type="checkbox" id="stockExclClosed" checked>排除已結清
+
+      </div>
+
+      <div class="card" id="unrecoveredSummaryCard" style="padding:12px 14px;">
+        <div class="card-title" style="margin-bottom:8px;">
+          <span>📉 尚未回本金額（投入＞收回，分幣別獨立計算）</span>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <label style="font-size:12px;font-weight:500;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" id="stockExclClosed" checked> 排除已結清標的
             </label>
+            <span id="stkUnrecHint" style="font-size:12px;color:var(--muted);font-weight:400;"></span>
           </div>
-          <div class="kpi-val neg" id="stkKpiUnrecoveredTwd">0</div>
-          <div id="stkKpiUnrecoveredSub" style="font-size:11px;color:var(--muted);margin-top:2px;"></div>
+        </div>
+        <div class="kpi-grid" style="margin-bottom:0;">
+          <div class="kpi-card">
+            <div class="kpi-label">台幣尚未回本（TWD）</div>
+            <div class="kpi-val neg" id="stkUnrecTwd">0 TWD</div>
+            <div id="stkUnrecTwdSub" style="font-size:11px;color:var(--muted);margin-top:2px;"></div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">美金尚未回本（USD）</div>
+            <div class="kpi-val neg" id="stkUnrecUsd">0.00 USD</div>
+            <div id="stkUnrecUsdSub" style="font-size:11px;color:var(--muted);margin-top:2px;"></div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">日圓尚未回本（JPY）</div>
+            <div class="kpi-val neg" id="stkUnrecJpy">0 JPY</div>
+            <div id="stkUnrecJpySub" style="font-size:11px;color:var(--muted);margin-top:2px;"></div>
+          </div>
         </div>
       </div>
 
@@ -3057,7 +3077,9 @@ function renderStocks() {
   let sumPnlTwd = 0, sumDivTwd = 0, sumTwdNet = 0, sumUsdNet = 0, sumJpyNet = 0;
   const closedSet = getClosedTickerSet();
   const exclClosed = document.getElementById('stockExclClosed')?.checked ?? true;
-  let unrecTwd = 0, unrecUsd = 0, unrecJpy = 0, unrecTotalTwd = 0, closedCnt = 0;
+  let unrecTwd = 0, unrecUsd = 0, unrecJpy = 0;
+  let unrecTwdCnt = 0, unrecUsdCnt = 0, unrecJpyCnt = 0;
+  let closedTwdCnt = 0, closedUsdCnt = 0, closedJpyCnt = 0, closedCnt = 0;
   list.forEach(x => {
     sumPnlTwd += x.twdPnl;
     sumDivTwd += x.twdDiv;
@@ -3066,13 +3088,17 @@ function renderStocks() {
     else if (x.cur === 'JPY') sumJpyNet += x.cashNet;
     const tKey = `${x.ticker}||${x.cur}`;
     const isClosed = closedSet.has(tKey);
-    if (isClosed) closedCnt++;
+    if (isClosed) {
+      closedCnt++;
+      if (x.cur === 'TWD') closedTwdCnt++;
+      else if (x.cur === 'USD') closedUsdCnt++;
+      else if (x.cur === 'JPY') closedJpyCnt++;
+    }
     if (x.cashNet < 0 && !(exclClosed && isClosed)) {
       const gap = Math.abs(x.cashNet);
-      if (x.cur === 'TWD') unrecTwd += gap;
-      else if (x.cur === 'USD') unrecUsd += gap;
-      else if (x.cur === 'JPY') unrecJpy += gap;
-      unrecTotalTwd += Math.abs(x.twdNet);
+      if (x.cur === 'TWD') { unrecTwd += gap; unrecTwdCnt++; }
+      else if (x.cur === 'USD') { unrecUsd += gap; unrecUsdCnt++; }
+      else if (x.cur === 'JPY') { unrecJpy += gap; unrecJpyCnt++; }
     }
   });
 
@@ -3092,14 +3118,27 @@ function renderStocks() {
     jpyEl.textContent = fmtNum(sumJpyNet) + ' JPY';
     jpyEl.className = 'kpi-val ' + (sumJpyNet >= 0 ? 'pos' : 'neg');
   }
-  const unrecEl = document.getElementById('stkKpiUnrecoveredTwd');
-  const unrecSub = document.getElementById('stkKpiUnrecoveredSub');
-  if (unrecEl) {
-    unrecEl.textContent = fmtNum(unrecTotalTwd) + ' TWD';
-  }
-  if (unrecSub) {
-    const cTxt = (exclClosed && closedCnt > 0) ? `（已排除 ${closedCnt} 檔結清）` : '';
-    unrecSub.textContent = `TWD ${fmtNum(unrecTwd)} / USD ${unrecUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / JPY ${fmtNum(unrecJpy)}${cTxt}`;
+  const uTwdEl = document.getElementById('stkUnrecTwd');
+  const uTwdSub = document.getElementById('stkUnrecTwdSub');
+  const uUsdEl = document.getElementById('stkUnrecUsd');
+  const uUsdSub = document.getElementById('stkUnrecUsdSub');
+  const uJpyEl = document.getElementById('stkUnrecJpy');
+  const uJpySub = document.getElementById('stkUnrecJpySub');
+  const uHint = document.getElementById('stkUnrecHint');
+  if (uTwdEl) uTwdEl.textContent = `${fmtNum(unrecTwd)} TWD`;
+  if (uTwdSub) uTwdSub.textContent = `${unrecTwdCnt} 檔尚未回本` + (exclClosed && closedTwdCnt > 0 ? `（已排除 ${closedTwdCnt} 檔結清）` : '');
+  if (uUsdEl) uUsdEl.textContent = `${unrecUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
+  if (uUsdSub) uUsdSub.textContent = `${unrecUsdCnt} 檔尚未回本` + (exclClosed && closedUsdCnt > 0 ? `（已排除 ${closedUsdCnt} 檔結清）` : '');
+  if (uJpyEl) uJpyEl.textContent = `${fmtNum(unrecJpy)} JPY`;
+  if (uJpySub) uJpySub.textContent = `${unrecJpyCnt} 檔尚未回本` + (exclClosed && closedJpyCnt > 0 ? `（已排除 ${closedJpyCnt} 檔結清）` : '');
+  if (uHint) {
+    if (closedCnt === 0) {
+      uHint.textContent = '目前尚未在下表勾選任何「已結清」標的，勾選後才會扣除';
+    } else if (exclClosed) {
+      uHint.textContent = `已排除 ${closedCnt} 檔標記為已結清的標的`;
+    } else {
+      uHint.textContent = `顯示全部（含 ${closedCnt} 檔已結清標的）`;
+    }
   }
 
   renderFidelitySummaryCard();
@@ -3970,7 +4009,7 @@ function exportXlsx(rows, filename) {
 }
 function exportJson(rows, filename, wrapMeta = false) {
   const payload = wrapMeta
-    ? { version: 'v38', exportedAt: new Date().toISOString(), count: rows.length, records: rows }
+    ? { version: 'v39', exportedAt: new Date().toISOString(), count: rows.length, records: rows }
     : rows;
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const a = document.createElement('a');
