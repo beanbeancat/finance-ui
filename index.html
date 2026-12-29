@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v43</title>
+<title>個人理財規劃管理系統 v45</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v43</h2>
+      <h2>💰 理財管理 v45</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -2845,11 +2845,22 @@ function isExcludedInvSummaryRow(r) {
   if (isFuturesRecord(r)) return false;
   const s = String(r.s || '').trim();
   const lbl = getInvestmentLabel(r);
-  if (lbl === '投資損益') return true;
-  if (lbl === '元大銀外幣' || s === '元大銀外幣') return true;
-  if (s === '富邦銀外幣' || lbl === '富邦銀外幣') return true;
-  if (s === '永豐銀行' || s === '永豐銀' || lbl === '永豐銀行' || lbl === '永豐銀') return true;
-  if (/中信/.test(lbl)) return true;
+  const exclList = [
+    '投資損益',
+    '信用卡及現金消費',
+    '投資整理',
+    '兆豐銀行',
+    '兆豐銀行外幣',
+    '元大銀行',
+    '元大銀外幣',
+    '富邦銀',
+    '富邦銀行',
+    '富邦銀外幣',
+    '永豐銀行',
+    '永豐銀'
+  ];
+  if (exclList.includes(lbl) || exclList.includes(s)) return true;
+  if (/中信/.test(lbl) || /中信/.test(s)) return true;
   return false;
 }
 
@@ -4039,7 +4050,7 @@ function exportXlsx(rows, filename) {
 }
 function exportJson(rows, filename, wrapMeta = false) {
   const payload = wrapMeta
-    ? { version: 'v43', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
+    ? { version: 'v45', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
     : rows;
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const a = document.createElement('a');
