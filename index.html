@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v37</title>
+<title>個人理財規劃管理系統 v38</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v37</h2>
+      <h2>💰 理財管理 v38</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -374,7 +374,12 @@
         <div class="kpi-card"><div class="kpi-label">美金現金流淨額（USD）</div><div class="kpi-val" id="stkKpiUsdNet">0</div></div>
         <div class="kpi-card"><div class="kpi-label">日圓現金流淨額（JPY）</div><div class="kpi-val" id="stkKpiJpyNet">0</div></div>
         <div class="kpi-card">
-          <div class="kpi-label">尚未回本金額加總（投入＞收回，折合台幣）</div>
+          <div class="kpi-label" style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+            <span>尚未回本金額加總</span>
+            <label style="font-size:11px;font-weight:400;display:inline-flex;align-items:center;gap:3px;cursor:pointer;white-space:nowrap;">
+              <input type="checkbox" id="stockExclClosed" checked>排除已結清
+            </label>
+          </div>
           <div class="kpi-val neg" id="stkKpiUnrecoveredTwd">0</div>
           <div id="stkKpiUnrecoveredSub" style="font-size:11px;color:var(--muted);margin-top:2px;"></div>
         </div>
@@ -445,6 +450,7 @@
                 <th>累積配息</th>
                 <th>現金流淨額</th>
                 <th>折合台幣（淨額）</th>
+                <th>狀態</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -2764,10 +2770,27 @@ if (_btnExpIns) {
 }
 
 // === Stocks P&L Summary Tab ===
-['stockSearch', 'stockAccount', 'stockScope', 'stockCur', 'stockValMode', 'stockRange', 'stockYear', 'stockSort'].forEach(id => {
+['stockSearch', 'stockAccount', 'stockScope', 'stockCur', 'stockValMode', 'stockRange', 'stockYear', 'stockSort', 'stockExclClosed'].forEach(id => {
   const el = document.getElementById(id);
-  if (el) el.oninput = renderStocks;
+  if (el) {
+    el.oninput = renderStocks;
+    el.onchange = renderStocks;
+  }
 });
+
+function getClosedTickerSet() {
+  const arr = (state.meta && Array.isArray(state.meta.closedTickers)) ? state.meta.closedTickers : [];
+  return new Set(arr);
+}
+window.toggleTickerClosed = async (key) => {
+  state.meta = state.meta || {};
+  const set = getClosedTickerSet();
+  if (set.has(key)) set.delete(key);
+  else set.add(key);
+  state.meta.closedTickers = [...set];
+  await persistVault();
+  renderStocks();
+};
 
 function extractTickerFromRecord(r) {
   if (r.extra && r.extra.ticker) return String(r.extra.ticker).trim().toUpperCase();
@@ -3032,14 +3055,19 @@ function renderStocks() {
   const usdRate = getUsdRate();
   const jpyRate = getJpyRate();
   let sumPnlTwd = 0, sumDivTwd = 0, sumTwdNet = 0, sumUsdNet = 0, sumJpyNet = 0;
-  let unrecTwd = 0, unrecUsd = 0, unrecJpy = 0, unrecTotalTwd = 0;
+  const closedSet = getClosedTickerSet();
+  const exclClosed = document.getElementById('stockExclClosed')?.checked ?? true;
+  let unrecTwd = 0, unrecUsd = 0, unrecJpy = 0, unrecTotalTwd = 0, closedCnt = 0;
   list.forEach(x => {
     sumPnlTwd += x.twdPnl;
     sumDivTwd += x.twdDiv;
     if (x.cur === 'TWD') sumTwdNet += x.cashNet;
     else if (x.cur === 'USD') sumUsdNet += x.cashNet;
     else if (x.cur === 'JPY') sumJpyNet += x.cashNet;
-    if (x.cashNet < 0) {
+    const tKey = `${x.ticker}||${x.cur}`;
+    const isClosed = closedSet.has(tKey);
+    if (isClosed) closedCnt++;
+    if (x.cashNet < 0 && !(exclClosed && isClosed)) {
       const gap = Math.abs(x.cashNet);
       if (x.cur === 'TWD') unrecTwd += gap;
       else if (x.cur === 'USD') unrecUsd += gap;
@@ -3070,7 +3098,8 @@ function renderStocks() {
     unrecEl.textContent = fmtNum(unrecTotalTwd) + ' TWD';
   }
   if (unrecSub) {
-    unrecSub.textContent = `TWD ${fmtNum(unrecTwd)} / USD ${unrecUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / JPY ${fmtNum(unrecJpy)}`;
+    const cTxt = (exclClosed && closedCnt > 0) ? `（已排除 ${closedCnt} 檔結清）` : '';
+    unrecSub.textContent = `TWD ${fmtNum(unrecTwd)} / USD ${unrecUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / JPY ${fmtNum(unrecJpy)}${cTxt}`;
   }
 
   renderFidelitySummaryCard();
@@ -3080,7 +3109,7 @@ function renderStocks() {
 
   const body = document.getElementById('stocksBody');
   if (!list.length) {
-    body.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:20px;">目前篩選條件下沒有符合的投資紀錄。</td></tr>';
+    body.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:20px;">目前篩選條件下沒有符合的投資紀錄。</td></tr>';
   } else {
     body.innerHTML = list.map(x => `
       <tr>
@@ -3093,6 +3122,11 @@ function renderStocks() {
         <td class="pos">${x.div !== 0 ? fmtMoneyByCur(x.div, x.cur) : '-'}</td>
         <td class="${x.cashNet < 0 ? 'neg' : 'pos'}" style="font-weight:600;">${fmtMoneyByCur(x.cashNet, x.cur)}</td>
         <td class="${x.twdNet < 0 ? 'neg' : 'pos'}">${fmtNum(x.twdNet)}</td>
+        <td style="white-space:nowrap;">
+          <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;" title="勾選後表示此標的已結清，不列入尚未回本金額">
+            <input type="checkbox" ${closedSet.has(`${x.ticker}||${x.cur}`) ? 'checked' : ''} onchange="toggleTickerClosed('${escapeHtml(x.ticker + '||' + x.cur).replace(/'/g, "\'")}')">已結清
+          </label>
+        </td>
         <td><button class="btn btn-outline btn-sm" onclick="jumpToTicker('${escapeHtml(x.ticker)}')">看明細</button></td>
       </tr>
     `).join('');
@@ -3936,7 +3970,7 @@ function exportXlsx(rows, filename) {
 }
 function exportJson(rows, filename, wrapMeta = false) {
   const payload = wrapMeta
-    ? { version: 'v37', exportedAt: new Date().toISOString(), count: rows.length, records: rows }
+    ? { version: 'v38', exportedAt: new Date().toISOString(), count: rows.length, records: rows }
     : rows;
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const a = document.createElement('a');
