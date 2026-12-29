@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v45</title>
+<title>個人理財規劃管理系統 v46</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v45</h2>
+      <h2>💰 理財管理 v46</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -2861,6 +2861,7 @@ function isExcludedInvSummaryRow(r) {
   ];
   if (exclList.includes(lbl) || exclList.includes(s)) return true;
   if (/中信/.test(lbl) || /中信/.test(s)) return true;
+  if ((s === '玉山銀行' || s === '玉山銀') && !extractTickerFromRecord(r) && !INV_TEXT_RE.test(String(r.t || ''))) return true;
   return false;
 }
 
@@ -2872,9 +2873,9 @@ function isInvestmentRecord(r) {
   const s = String(r.s || '');
   const tg = String(r.tag || '');
   const t = String(r.t || '');
-  // Time deposits / bank interest should stay in regular cashflow even if tagged "投資/換匯"
+  // Strictly exclude bank non-investment items (e.g. 玉山銀行 存單息, 連結帳戶交易, 買日幣, 卡款扣繳, 定存)
   const hasExplicitAssetText = INV_TEXT_RE.test(t) || INV_TRADE_VERB_RE.test(t);
-  if (INV_DEPOSIT_ONLY_RE.test(t) && !hasExplicitAssetText && !INV_SRC_RE.test(s)) return false;
+  if (INV_DEPOSIT_ONLY_RE.test(t) && !hasExplicitAssetText) return false;
   if (INV_CAT_RE.test(c)) return true;
   if (INV_SRC_RE.test(s)) return true;
   if (INV_TAG_RE.test(tg)) return true;
@@ -4050,7 +4051,7 @@ function exportXlsx(rows, filename) {
 }
 function exportJson(rows, filename, wrapMeta = false) {
   const payload = wrapMeta
-    ? { version: 'v45', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
+    ? { version: 'v46', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
     : rows;
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const a = document.createElement('a');
