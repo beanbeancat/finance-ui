@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v46</title>
+<title>個人理財規劃管理系統 v47</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v46</h2>
+      <h2>💰 理財管理 v47</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -1371,6 +1371,7 @@ let lastCashflowWeekly = [];
 let lastCashflowMonthly = [];
 let lastCashflowYearly = [];
 let lastAISubset = [];
+let stockDrilldownTicker = null;
 
 function idbOpen() {
   return new Promise((res, rej) => {
@@ -1827,6 +1828,10 @@ function getFilteredRecords() {
   const sortMode = document.getElementById('fSort') ? document.getElementById('fSort').value : 'date_desc';
 
   const filtered = state.records.filter(r => {
+    if (stockDrilldownTicker) {
+      if (!isInvestmentRecord(r) || isExcludedInvSummaryRow(r)) return false;
+      if (!eqIgnoreCase(getInvestmentLabel(r), stockDrilldownTicker)) return false;
+    }
     if (sheet && !eqIgnoreCase(r.s, sheet)) return false;
     if (cat && !eqIgnoreCase(r.c, cat)) return false;
     if (yr && String(r.y) !== yr) return false;
@@ -3315,6 +3320,7 @@ window.filterStockByYear = (yr) => {
 
 window.jumpToTicker = (tk) => {
   const sy = document.getElementById('stockYear')?.value || '';
+  stockDrilldownTicker = tk;
   document.getElementById('fSearch').value = tk;
   document.getElementById('fSheet').value = '';
   document.getElementById('fCat').value = '';
@@ -3324,6 +3330,12 @@ window.jumpToTicker = (tk) => {
   currentPage = 1;
   renderRecords();
   document.querySelector('.tab-btn[data-tab="records"]').click();
+};
+
+window.clearStockDrilldown = () => {
+  stockDrilldownTicker = null;
+  currentPage = 1;
+  renderRecords();
 };
 
 document.getElementById('btnExportStocksXlsx').onclick = () => {
@@ -3350,7 +3362,7 @@ document.getElementById('btnExportStocksXlsx').onclick = () => {
 // === Records Table & CRUD ===
 ['fSearch', 'fSheet', 'fCat', 'fYear', 'fTag', 'fArchive', 'fSort'].forEach(id => {
   const el = document.getElementById(id);
-  if (el) el.oninput = () => { currentPage = 1; renderRecords(); };
+  if (el) el.oninput = () => { stockDrilldownTicker = null; currentPage = 1; renderRecords(); };
 });
 document.getElementById('btnPrev').onclick = () => { if (currentPage > 1) { currentPage--; renderRecords(); } };
 document.getElementById('btnNext').onclick = () => { currentPage++; renderRecords(); };
@@ -3371,7 +3383,13 @@ function renderRecords() {
   });
   const usdPart = usdCnt > 0 ? `｜USD 淨合計：${sumUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '';
   const jpyPart = jpyCnt > 0 ? `｜JPY 淨合計：${fmtNum(sumJpy)}` : '';
-  document.getElementById('filterSummary').textContent = `符合條件：${fmtNum(list.length)} 筆｜TWD 淨合計：${fmtNum(sumTwd)}${usdPart}${jpyPart}`;
+  const summaryEl = document.getElementById('filterSummary');
+  const baseSumTxt = `符合條件：${fmtNum(list.length)} 筆｜TWD 淨合計：${fmtNum(sumTwd)}${usdPart}${jpyPart}`;
+  if (stockDrilldownTicker) {
+    summaryEl.innerHTML = `${escapeHtml(baseSumTxt)} <span class="badge" style="margin-left:8px;">已啟用投資統計過濾：${escapeHtml(stockDrilldownTicker)}</span> <button type="button" class="btn btn-outline btn-sm" style="margin-left:4px;padding:2px 8px;font-size:11px;" onclick="clearStockDrilldown()">顯示全部明細</button>`;
+  } else {
+    summaryEl.textContent = baseSumTxt;
+  }
   document.getElementById('pageInfo').textContent = `第 ${currentPage} / ${totalPages} 頁`;
 
   const fmtExtra = (ex) => {
@@ -4051,7 +4069,7 @@ function exportXlsx(rows, filename) {
 }
 function exportJson(rows, filename, wrapMeta = false) {
   const payload = wrapMeta
-    ? { version: 'v46', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
+    ? { version: 'v47', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
     : rows;
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const a = document.createElement('a');
