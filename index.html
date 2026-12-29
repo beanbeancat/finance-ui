@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v40</title>
+<title>個人理財規劃管理系統 v42</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v40</h2>
+      <h2>💰 理財管理 v42</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -2833,6 +2833,23 @@ function hasInvestmentExtra(r) {
   return keys.some(k => ex[k] !== undefined && ex[k] !== null && String(ex[k]).trim() !== '');
 }
 
+function isFuturesRecord(r) {
+  if (!r) return false;
+  if (r.extra && r.extra.broker) return true;
+  const text = `${r.s || ''} ${r.c || ''} ${r.t || ''} ${r.tag || ''}`;
+  return /(期貨|富邦期(?!貨?房)|凱基期)/.test(text);
+}
+
+function isExcludedInvSummaryRow(r) {
+  if (!r) return false;
+  if (isFuturesRecord(r)) return false;
+  const lbl = getInvestmentLabel(r);
+  if (lbl === '投資損益') return true;
+  if (lbl === '元大銀外幣') return true;
+  if (/中信/.test(lbl)) return true;
+  return false;
+}
+
 function isInvestmentRecord(r) {
   if (!r) return false;
   if (extractTickerFromRecord(r)) return true;
@@ -2904,6 +2921,7 @@ function getInvestmentAccount(r) {
 function getInvestmentLabel(r) {
   const tk = extractTickerFromRecord(r);
   if (tk) return tk;
+  if (isFuturesRecord(r)) return '期貨';
   const c = String(r.c || '').trim();
   if (c && /(基金|期貨|投資損益)/.test(c)) return c;
   return getInvestmentAccount(r);
@@ -2923,6 +2941,7 @@ function getStockYearlyAggregates() {
   state.records.forEach(r => {
     if (range === 'active' && r.ar === 1) return;
     if (!isInvestmentRecord(r)) return;
+    if (isExcludedInvSummaryRow(r)) return;
     const acct = getInvestmentAccount(r);
     if (acctFilter !== 'all' && !eqIgnoreCase(acct, acctFilter)) return;
     const tk = getInvestmentLabel(r);
@@ -2977,6 +2996,7 @@ function getStockAggregates() {
     if (range === 'active' && r.ar === 1) return;
     if (yrFilter && String(r.y) !== yrFilter) return;
     if (!isInvestmentRecord(r)) return;
+    if (isExcludedInvSummaryRow(r)) return;
     const acct = getInvestmentAccount(r);
     if (acctFilter !== 'all' && !eqIgnoreCase(acct, acctFilter)) return;
     const tk = getInvestmentLabel(r);
@@ -4016,7 +4036,7 @@ function exportXlsx(rows, filename) {
 }
 function exportJson(rows, filename, wrapMeta = false) {
   const payload = wrapMeta
-    ? { version: 'v40', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
+    ? { version: 'v42', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
     : rows;
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const a = document.createElement('a');
