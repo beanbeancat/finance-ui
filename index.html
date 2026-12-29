@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v39</title>
+<title>個人理財規劃管理系統 v40</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v39</h2>
+      <h2>💰 理財管理 v40</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -742,7 +742,7 @@
           <button class="btn btn-outline" id="btnExportFilteredJson">📄 僅匯出目前篩選結果（.json）</button>
         </div>
         <div style="font-size:12px;color:var(--muted);margin-top:8px;">
-          匯出的 <code>.json</code> 會完整保留所有欄位與 <code>extra</code> 專屬細項（含薪資扣款明細、保險理賠、投資欄位），可直接重新匯入或未加密開啟。
+          匯出的 <code>.json</code> 會完整保留所有欄位、<code>extra</code> 專屬細項，以及 <code>meta</code> 設定（含「已結清」勾選狀態 <code>closedTickers</code> 與匯率）和帳戶餘額，可直接重新匯入或未加密開啟。
         </div>
       </div>
 
@@ -3899,6 +3899,9 @@ async function applyJsonTextImport(rawText, mode, statusEl) {
     state.records = rawRecords.map(r => normalizeImportedRecord(r, idCounter++));
     normalizeAllStateRecords();
     state.meta = { ...(state.meta || {}), ...metaObj };
+    if (Array.isArray(metaObj.closedTickers)) {
+      state.meta.closedTickers = [...new Set(metaObj.closedTickers)];
+    }
     const acctSyncedOw = syncAccountsFromImportedJson(parsed);
     await persistVault();
     populateFilters(); renderDashboard(); renderStocks(); renderRecords();
@@ -3925,6 +3928,10 @@ async function applyJsonTextImport(rawText, mode, statusEl) {
     normalizeAllStateRecords();
     if (metaObj.source) {
       state.meta = { ...(state.meta || {}), lastMergedSource: metaObj.source };
+    }
+    if (Array.isArray(metaObj.closedTickers) && metaObj.closedTickers.length > 0) {
+      const mergedClosed = new Set([...(Array.isArray(state.meta?.closedTickers) ? state.meta.closedTickers : []), ...metaObj.closedTickers]);
+      state.meta = { ...(state.meta || {}), closedTickers: [...mergedClosed] };
     }
     const acctSyncedMg = syncAccountsFromImportedJson(parsed);
     await persistVault();
@@ -4009,7 +4016,7 @@ function exportXlsx(rows, filename) {
 }
 function exportJson(rows, filename, wrapMeta = false) {
   const payload = wrapMeta
-    ? { version: 'v39', exportedAt: new Date().toISOString(), count: rows.length, records: rows }
+    ? { version: 'v40', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
     : rows;
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const a = document.createElement('a');
