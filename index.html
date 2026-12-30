@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v47</title>
+<title>個人理財規劃管理系統 v48</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v47</h2>
+      <h2>💰 理財管理 v48</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -462,6 +462,7 @@
             <thead>
               <tr>
                 <th>股票代號</th>
+                <th>名稱</th>
                 <th>幣別</th>
                 <th>筆數</th>
                 <th>總投入（流出）</th>
@@ -3000,6 +3001,81 @@ function getStockYearlyAggregates() {
     .sort((a, b) => a.year !== b.year ? a.year - b.year : a.cur.localeCompare(b.cur));
 }
 
+const TICKER_NAME_MAP = {
+  // 台股 / ETF
+  '00687B': '國泰20年美債',
+  '00950B': '凱基A級公司債',
+  '00795B': '中信美國公債20年',
+  '00857B': '永豐20年美債',
+  '00931B': '統一美債20年',
+  '2330': '台積電',
+  '2327': '國巨',
+  '2348': '海悅',
+  '2353': '宏碁',
+  '2646': '星宇航空',
+  '3189': '景碩',
+  '4958': '臻鼎-KY',
+  '5508': '永信建',
+  '8299': '群聯',
+  '3037': '欣興',
+  '2618': '長榮航',
+  '2637': '慧洋-KY',
+  '2903': '遠百',
+  // 基金
+  'AGI7': '貝萊德環球資產配置A2(日)',
+  'AI57': '瀚亞日本動力股票AJ(日)',
+  // 美股
+  'NVDA': 'NVIDIA',
+  'AAPL': 'Apple',
+  'AVGO': 'Broadcom',
+  'INTC': 'Intel',
+  'SCHP': 'Schwab TIPS ETF',
+  'IONQ': 'IonQ',
+  'NGCAX': 'Nuveen Growth Opportunities',
+  'ICHKX': 'Invesco Greater China',
+  // 特殊彙總
+  '期貨': '期貨交易彙總'
+};
+
+function guessNameFromSummary(ticker, text) {
+  const s = String(text || '').trim();
+  if (!s) return '';
+  let clean = s
+    .replace(new RegExp(String(ticker).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ' ')
+    .replace(/\|/g, ' ')
+    .replace(/(買入|買進|賣出|申購|贖回|配息|除息|股利|轉入|轉出|差額|扣款)/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/x\d+股?|\d+股|\d+張|\d+\.\d+/ig, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return clean.slice(0, 18);
+}
+
+function resolveTickerName(ticker, sampleTexts) {
+  const custom = state.meta && state.meta.tickerNames ? state.meta.tickerNames[ticker] : '';
+  if (custom) return custom;
+  if (TICKER_NAME_MAP[ticker]) return TICKER_NAME_MAP[ticker];
+  if (Array.isArray(sampleTexts)) {
+    for (const txt of sampleTexts) {
+      const g = guessNameFromSummary(ticker, txt);
+      if (g) return g;
+    }
+  }
+  return '';
+}
+
+window.editTickerName = async (ticker) => {
+  state.meta = state.meta || {};
+  state.meta.tickerNames = state.meta.tickerNames || {};
+  const cur = state.meta.tickerNames[ticker] || TICKER_NAME_MAP[ticker] || '';
+  const val = prompt(`請輸入「${ticker}」的顯示名稱（留空則恢復自動判定）：`, cur);
+  if (val === null) return;
+  if (val.trim()) state.meta.tickerNames[ticker] = val.trim();
+  else delete state.meta.tickerNames[ticker];
+  await persistVault();
+  renderStocks();
+};
+
 function getStockAggregates() {
   const q = (document.getElementById('stockSearch')?.value || '').trim().toUpperCase();
   const acctFilter = document.getElementById('stockAccount')?.value || 'all';
@@ -3032,10 +3108,12 @@ function getStockAggregates() {
       map.set(key, {
         ticker: tk, cur, count: 0,
         outflow: 0, inflow: 0, cashNet: 0,
-        pnl: 0, div: 0, hasKids: false
+        pnl: 0, div: 0, hasKids: false,
+        sampleTexts: []
       });
     }
     const item = map.get(key);
+    if (r.t && item.sampleTexts.length < 3) item.sampleTexts.push(r.t);
     item.count++;
     if (isKids) item.hasKids = true;
     if (typeof r.a === 'number' && !Number.isNaN(r.a) && (isFuturesRecord(r) || !isEffectiveTransfer(r))) {
@@ -3055,6 +3133,7 @@ function getStockAggregates() {
     const mult = getCurMult(x.cur, usdRate, jpyRate);
     return {
       ...x,
+      name: resolveTickerName(x.ticker, x.sampleTexts),
       twdNet: x.cashNet * mult,
       twdPnl: x.pnl * mult,
       twdDiv: x.div * mult,
@@ -3188,11 +3267,12 @@ function renderStocks() {
 
   const body = document.getElementById('stocksBody');
   if (!list.length) {
-    body.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:20px;">目前篩選條件下沒有符合的投資紀錄。</td></tr>';
+    body.innerHTML = '<tr><td colspan="12" style="text-align:center;color:var(--muted);padding:20px;">目前篩選條件下沒有符合的投資紀錄。</td></tr>';
   } else {
     body.innerHTML = list.map(x => `
       <tr>
         <td><strong>${escapeHtml(x.ticker)}</strong>${x.hasKids ? ' <span class="badge badge-ar">含子女</span>' : ''}</td>
+        <td style="white-space:nowrap;cursor:pointer;" title="點擊可手動修改名稱" onclick="editTickerName('${escapeHtml(x.ticker).replace(/'/g, "\\'")}')">${x.name ? escapeHtml(x.name) : '<span style="color:var(--muted);">＋設定名稱</span>'}</td>
         <td>${escapeHtml(x.cur)}</td>
         <td>${x.count}</td>
         <td class="neg">-${fmtMoneyByCur(x.outflow, x.cur)}</td>
@@ -3343,7 +3423,7 @@ document.getElementById('btnExportStocksXlsx').onclick = () => {
   const yearly = getStockYearlyAggregates();
   const wb = XLSX.utils.book_new();
   const data = list.map(x => ({
-    '股票代號': x.ticker, '幣別': x.cur, '交易筆數': x.count,
+    '股票代號': x.ticker, '名稱': x.name || '', '幣別': x.cur, '交易筆數': x.count,
     '總投入(流出)': -x.outflow, '總收回(流入)': x.inflow,
     '已實現損益': x.pnl, '累積配息': x.div,
     '現金流淨額': x.cashNet, '折合台幣淨額': Math.round(x.twdNet)
@@ -4069,7 +4149,7 @@ function exportXlsx(rows, filename) {
 }
 function exportJson(rows, filename, wrapMeta = false) {
   const payload = wrapMeta
-    ? { version: 'v47', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
+    ? { version: 'v48', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
     : rows;
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const a = document.createElement('a');
