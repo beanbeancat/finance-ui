@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v48</title>
+<title>個人理財規劃管理系統 v49</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v48</h2>
+      <h2>💰 理財管理 v49</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -349,6 +349,7 @@
             <option value="">年份：全部</option>
           </select>
           <select id="stockSort">
+            <option value="open_first" selected>排序：狀態（未結清優先 → 已結清）</option>
             <option value="pnl_desc">排序：已實現損益 高 → 低</option>
             <option value="div_desc">排序：累積配息 高 → 低</option>
             <option value="twd_net_desc">排序：折合台幣淨額 高 → 低</option>
@@ -3129,10 +3130,12 @@ function getStockAggregates() {
     }
   });
 
+  const closedSetForSort = getClosedTickerSet();
   const list = [...map.values()].map(x => {
     const mult = getCurMult(x.cur, usdRate, jpyRate);
     return {
       ...x,
+      isClosed: closedSetForSort.has(`${x.ticker}||${x.cur}`),
       name: resolveTickerName(x.ticker, x.sampleTexts),
       twdNet: x.cashNet * mult,
       twdPnl: x.pnl * mult,
@@ -3142,6 +3145,11 @@ function getStockAggregates() {
   });
 
   list.sort((a, b) => {
+    if (sortMode === 'open_first') {
+      if (a.isClosed !== b.isClosed) return a.isClosed ? 1 : -1;
+      if (b.twdPnl !== a.twdPnl) return b.twdPnl - a.twdPnl;
+      return b.twdDiv - a.twdDiv;
+    }
     if (sortMode === 'div_desc') return b.twdDiv - a.twdDiv;
     if (sortMode === 'twd_net_desc') return b.twdNet - a.twdNet;
     if (sortMode === 'count_desc') return b.count - a.count;
@@ -4149,7 +4157,7 @@ function exportXlsx(rows, filename) {
 }
 function exportJson(rows, filename, wrapMeta = false) {
   const payload = wrapMeta
-    ? { version: 'v48', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
+    ? { version: 'v49', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
     : rows;
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const a = document.createElement('a');
