@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>個人理財規劃管理系統 v49</title>
+<title>個人理財規劃管理系統 v50</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
@@ -147,7 +147,7 @@
 <div id="app" class="hidden">
   <header>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <h2>💰 理財管理 v49</h2>
+      <h2>💰 理財管理 v50</h2>
       <span id="unencBadge" class="badge badge-ar hidden">🔓 未加密模式（匯出時設定密碼）</span>
     </div>
     <div class="header-actions">
@@ -1185,9 +1185,8 @@ const BASE_CATEGORIES = [
 const TAB_FIELD_SCHEMAS = {
   '凱基銀': {
     defaultCat: '銀行台幣', defaultCur: 'TWD',
-    title: '凱基銀專屬欄位（支援子女「文／緯」與股票代號獨立類別）',
+    title: '凱基銀專屬欄位（股票／基金代號輸入後自動同步分類與標籤；子女請直接選「子女」標籤）',
     fields: [
-      { key: 'isKids', label: '歸類為「子女」（文／緯項目）', type: 'checkbox' },
       { key: 'ticker', label: '股票代號（輸入後可自動設為 股票:代號 類別）', type: 'text', placeholder: '例如：2330、00687B、2646、00950B' },
       { key: 'autoStockCat', label: '自動以「股票:代號」作為此筆類別', type: 'checkbox', defaultChecked: true },
       { key: 'price', label: '價位', type: 'number', step: '0.01', placeholder: '成交單價' },
@@ -1698,36 +1697,19 @@ function renderDynamicTabFields(tabName, existingExtra, isNewRecord) {
   box.innerHTML = htmlStr;
   updateExpenseOnlyFields();
 
-  // Bind smart helpers for 凱基銀 / Fidelity
-  const chkKids = document.getElementById('dyn_isKids');
-  if (chkKids) {
-    chkKids.onchange = () => {
-      if (chkKids.checked) {
-        ensureCatOption('子女');
-        document.getElementById('mCat').value = '子女';
-        if (!document.getElementById('mTag').value || document.getElementById('mTag').value === '其他/未分類') {
-          document.getElementById('mTag').value = '子女';
-        }
-      }
-    };
-  }
+  // Bind smart helpers for 凱基銀 / Fidelity (統一同步分類、標籤、代號與內轉)
   const inpTicker = document.getElementById('dyn_ticker');
   const chkAutoStock = document.getElementById('dyn_autoStockCat');
   const syncTickerCat = () => {
     if (!inpTicker) return;
     const tk = inpTicker.value.trim().toUpperCase();
     if (!tk) return;
-    if (chkKids && chkKids.checked) {
-      document.getElementById('mTag').value = '股票:' + tk;
-      return;
-    }
     if (!chkAutoStock || chkAutoStock.checked) {
       const stockCat = '股票:' + tk;
       ensureCatOption(stockCat);
       document.getElementById('mCat').value = stockCat;
-      if (!document.getElementById('mTag').value || document.getElementById('mTag').value === '其他/未分類') {
-        document.getElementById('mTag').value = '投資/股票';
-      }
+      document.getElementById('mTag').value = '投資/股票';
+      document.getElementById('mTransfer').checked = false;
     }
   };
   if (inpTicker) inpTicker.oninput = syncTickerCat;
@@ -1775,7 +1757,6 @@ function collectDynamicTabFields(tabName) {
     const el = document.getElementById('dyn_' + f.key);
     if (!el) return;
     if (f.type === 'checkbox') {
-      if (f.key === 'isKids' && el.checked) extra[f.key] = true;
     } else if (f.type === 'number') {
       if (el.value !== '') extra[f.key] = parseFloat(el.value);
     } else {
@@ -1788,7 +1769,7 @@ function collectDynamicTabFields(tabName) {
 
 const DEFAULT_TAG_SUGGESTIONS = [
   '交通/汽機車', '餐飲/食品', '醫療/保健', '教育/學習', '保險',
-  '薪資/利息', '其他收入', '房屋/水電', '投資/換匯', '信用卡/儲值', '內部轉帳',
+  '薪資/利息', '其他收入', '房屋/水電', '投資/股票', '投資/換匯', '子女', '信用卡/儲值', '內部轉帳',
   '稅務/規費', '旅遊/休閒', '購物/日用品', '通訊/網路', '孝親/家庭', '其他/未分類'
 ];
 
@@ -1804,10 +1785,57 @@ function renderTagSuggestions(existingTags) {
   }
 }
 
+function syncFromTagValue(t) {
+  const tagVal = String(t || '').trim();
+  const catEl = document.getElementById('mCat');
+  const trEl = document.getElementById('mTransfer');
+  const tkEl = document.getElementById('dyn_ticker');
+
+  if (tagVal === '子女') {
+    ensureCatOption('子女');
+    if (catEl) catEl.value = '子女';
+    if (trEl) trEl.checked = true;
+    if (tkEl) tkEl.value = '';
+  } else if (tagVal === '投資/股票' || tagVal === '投資/換匯') {
+    if (trEl) trEl.checked = false;
+    const tk = tkEl ? tkEl.value.trim().toUpperCase() : '';
+    if (tk && catEl) {
+      const sc = '股票:' + tk;
+      ensureCatOption(sc);
+      catEl.value = sc;
+    }
+  } else if (tagVal === '內部轉帳') {
+    if (trEl) trEl.checked = true;
+  } else if (tagVal.startsWith('股票:')) {
+    const tk = tagVal.slice(3).trim().toUpperCase();
+    if (tk) {
+      if (tkEl) tkEl.value = tk;
+      ensureCatOption('股票:' + tk);
+      if (catEl) catEl.value = '股票:' + tk;
+      document.getElementById('mTag').value = '投資/股票';
+      if (trEl) trEl.checked = false;
+    }
+  }
+}
+
 window.selectSuggestedTag = (t) => {
   const el = document.getElementById('mTag');
-  if (el) el.value = t;
+  if (el) {
+    el.value = t;
+    syncFromTagValue(t);
+  }
 };
+const _mTagEl = document.getElementById('mTag');
+if (_mTagEl) _mTagEl.addEventListener('change', (e) => syncFromTagValue(e.target.value));
+const _mCatEl = document.getElementById('mCat');
+if (_mCatEl) _mCatEl.addEventListener('change', (e) => {
+  if (e.target.value === '子女') {
+    document.getElementById('mTag').value = '子女';
+    document.getElementById('mTransfer').checked = true;
+    const tkEl = document.getElementById('dyn_ticker');
+    if (tkEl) tkEl.value = '';
+  }
+});
 
 function compareDateDesc(a, b) {
   const da = (a.d || '').trim();
@@ -3574,7 +3602,6 @@ window.openEdit = (id) => {
   document.getElementById('mTag').value = r.tag || '';
   document.getElementById('mTransfer').checked = r.tr === 1;
   const ex = { ...(r.extra || {}) };
-  if (r.c === '子女') ex.isKids = true;
   renderDynamicTabFields(r.s || '', ex, false);
   document.getElementById('recordModal').classList.remove('hidden');
 };
@@ -4157,7 +4184,7 @@ function exportXlsx(rows, filename) {
 }
 function exportJson(rows, filename, wrapMeta = false) {
   const payload = wrapMeta
-    ? { version: 'v49', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
+    ? { version: 'v50', exportedAt: new Date().toISOString(), count: rows.length, meta: { ...(state.meta || {}) }, accounts: Array.isArray(state.accounts) ? state.accounts : [], records: rows }
     : rows;
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const a = document.createElement('a');
